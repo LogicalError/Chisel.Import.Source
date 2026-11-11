@@ -27,7 +27,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// shader moves them apart; nothing here knows how far.</item>
 		/// <item><c>TANGENT</c> - xyz along the rope, w the side (-1 or +1), which is what tells the two apart.</item>
 		/// <item><c>TEXCOORD0</c> - x along the rope (Source's V, see <see cref="VmfRope.TextureStep"/>), y across it.
-		/// The Cable shader samples the two the other way around, as it always has.</item>
+		/// The Cable shader samples the two the other way around.</item>
 		/// <item><c>TEXCOORD1</c> - x the rope's half width in metres, so a scene can hold ropes of different widths
 		/// without a material each.</item>
 		/// </list>

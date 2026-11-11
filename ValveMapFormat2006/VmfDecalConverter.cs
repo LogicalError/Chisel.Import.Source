@@ -91,7 +91,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			var material   = GetText(entity, (type == VmfDecal.DecalType.InfoOverlay) ? "material" : "texture");
 			var gameObject = new GameObject($"{entity.ClassName} {entity.Id} {material}");
 			gameObject.transform.SetParent(GetDecalsGroup(parent), false);
-			// Editor data for now: the tag keeps it out of builds. The group is left untagged, because whatever
+			// Editor data: the tag keeps it out of builds. The group is left untagged, because whatever
 			// draws decals may well put objects there that a build does need.
 			gameObject.tag = kEditorOnlyTag;
 

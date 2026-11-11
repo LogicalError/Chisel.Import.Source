@@ -27,14 +27,11 @@ Shader "Hidden/Chisel/Source/Fog"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            // Blit.hlsl lives in core's Runtime/Utilities, not in URP's ShaderLibrary. Getting that wrong does not
-            // fail quietly: the shader does not compile, Unity draws it with the error shader, and a full-screen pass
-            // then paints the frame one flat colour - which is what this did the first time it ran.
+            // Blit.hlsl lives in core's Runtime/Utilities, not in URP's ShaderLibrary.
             #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
 
             // The pass's own depth, declared and bound by SourceFogFeature. Not _CameraDepthTexture: that one is only
-            // bound when something in the frame happens to have set it, and a fog that reads a constant depth covers
-            // the frame in fog colour instead of doing nothing, which is the worse way to fail.
+            // bound when something else in the frame set it, and a constant depth would cover the frame in fog colour.
             TEXTURE2D_X(_SourceFogDepth);
 
             float4 _SourceFogColor;             // primary, gamma encoded

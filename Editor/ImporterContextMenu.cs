@@ -105,7 +105,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     if (layerChanges != null)
                         Debug.Log("Source map import (collision layers): " + layerChanges);
 
-                    // Textures have a tree of their own; an older import left them next to the materials
+                    // Textures have a tree of their own; any left next to the materials are moved into it
                     var textureChanges = TextureFolders.MoveTexturesOutOfMaterials();
                     if (textureChanges != null)
                         Debug.Log("Source map import (textures): " + textureChanges);
@@ -160,8 +160,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     var worldModel = ChiselModelManager.Instance.CreateNewModel(go.transform);
                     // The world is what a bake is mostly of
                     ValveMapFormat2006.VmfProbeVolumes.MarkModelInTheBakedLighting(worldModel.gameObject);
-                    // Every material the world's brushes are drawn with, written together: one refresh between them, not
-                    // one each (about 0.12 s apiece in this project)
+                    // Every material the world's brushes are drawn with, written together: one refresh between them, not one each
                     gameResources.PrepareMaterials(ValveMapFormat2006.VmfWorldConverter.MaterialRequests(gameResources, map), (i, count) =>
                     {
                         if (i % 32 == 0)
@@ -221,18 +220,14 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     var activateStopwatch = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
-                        // The map is kept inactive for the whole import, so this is the first moment
-                        // Chisel sees any of the brushes: activating registers all of them and the
-                        // initial CSG rebuild runs in one lump. None of that is visible to the
-                        // converters' own timings, which is why the import looks like it finishes and
-                        // then the editor sits there. Time it, and keep a progress bar up for it.
+                        // The map is kept inactive for the whole import, so activating it is when Chisel first sees the
+                        // brushes: it registers all of them and runs the initial CSG rebuild in one lump, timed here under a
+                        // progress bar.
                         EditorUtility.DisplayProgressBar("Chisel: Importing Source Engine Map", "Activating map...", 0.9f);
                         go.SetActive(true);
                         var activateSeconds = activateStopwatch.Elapsed.TotalSeconds;
 
-                        // Rebuild here rather than leaving it to the next editor update: it has to
-                        // happen either way, and this keeps it inside the progress bar and the timing
-                        // instead of stalling the editor immediately afterwards.
+                        // Rebuilt now rather than on the next editor update, so it stays inside the progress bar and the timing.
                         EditorUtility.DisplayProgressBar("Chisel: Importing Source Engine Map", "Rebuilding the world...", 0.95f);
                         activateStopwatch.Restart();
                         ChiselNodeHierarchyManager.Rebuild();
@@ -442,9 +437,8 @@ namespace AeternumGames.Chisel.Import.Source.Editor
         /// <remarks>
         /// The ones inside instances are looked for from the map too, not from the instance that names them: vbsp merges an
         /// instance's entities into the map's and goes on down the same list. Its third place, gameinfo's InstancePath, is a
-        /// folder in the game's own file system, which holds no map sources (Black Mesa's is bms/mapsrc/, which it does not
-        /// ship). Nine Black Mesa maps name instances without an extension, with another one ("b_lilypad.vmff") or from a
-        /// slash ("/instance/bluecrystal1"); taken as paths, none of them was found and 4,761 solids were lost.
+        /// folder in the game's own file system, which holds no map sources. Names without an extension, with another one
+        /// ("name.vmff") or starting with a slash ("/instance/name") are all found this way; taken as paths they are not.
         /// </remarks>
         static string FindInstanceFile(string mapPath, string file)
         {

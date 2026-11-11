@@ -68,7 +68,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			if (s_Current == this)
 			{
 				// Without probes the shaders reflect Unity's own reflection, the sky; the black array only keeps a
-				// texture of the right kind bound in place of the packed one, which goes
+				// texture of the right kind bound once the packed one is released
 				s_Current = null;
 				SetShaderData(BlackProbes(), null, Vector3.zero, 1, new Vector4(1, 1, 0, 0), null, available: false);
 			}

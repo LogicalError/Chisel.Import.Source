@@ -23,7 +23,6 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 	internal static class VmfEffectAssets
 	{
 		/// <summary>Bump when what these assets are built with changes.</summary>
-		/// <remarks>2: the dust spawn meshes are triangles (a ParticleSystem's shape module takes no points).</remarks>
 		public static readonly (string generator, int version) GeneratedVersion = ("effect-asset", 2);
 
 		/// <summary>

@@ -11,8 +11,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 	/// intensity is scaled by c + 100*l + 10000*q, so "_light" is the brightness at 100 units. With one,
 	/// c, l and q come from a curve through 1 at 0, 1/2 at the fifty and 1/256 at the zero percent
 	/// distance, with a fade near the end. URP's punctual lights fall off as intensity / d^2 (meters)
-	/// inside a smooth range window, which is the same curve for the two thirds of the campaign's
-	/// lights that are purely quadratic. The rest get the inverse square that is closest in log space
+	/// inside a smooth range window, which is the same curve for lights that are purely quadratic.
+	/// The rest get the inverse square that is closest in log space
 	/// over the distances they light.
 	/// </remarks>
 	public struct VmfLightFalloff

@@ -28,7 +28,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 	/// </list>
 	/// Two things the game does are not imported. A prop whose "solid" is 2 collides with a box around its model, measured
 	/// by engine code that is not public, so it keeps its model's own solid instead. And a model can name the bones that
-	/// get followers in its keyvalues, which none of Black Mesa's do, so followers are always made for every solid.
+	/// get followers in its keyvalues, which is not read, so followers are made for every solid.
 	/// </summary>
 	public static class VmfModelCollision
 	{

@@ -79,7 +79,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         public List<VmfConnection> Connections = new List<VmfConnection>();
 
         /// <summary>
-        /// Tries the get a property of a certain type.
+        /// Tries to get a property of a certain type.
         /// </summary>
         /// <typeparam name="T">The expected type of the property</typeparam>
         /// <param name="name">The name of the property to retrieve.</param>

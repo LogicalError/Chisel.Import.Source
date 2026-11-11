@@ -227,9 +227,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				data.antialiasing = AntialiasingMode.None;
 				data.requiresColorOption = CameraOverrideOption.Off;
 				// A companion draws a scene, and a scene is fogged by how far away things are (SourceFogFeature), so
-				// it needs its own depth texture. With this off the fog pass has nothing to measure and skips the view
-				// entirely, which does not look like a missing feature: the sky view comes out unfogged and is then
-				// composited into a level that IS fogged, so the vista reads sharp exactly where a sky face shows it.
+				// it needs its own depth texture. Without it the fog pass skips the view, and an unfogged sky view
+				// composited into a fogged level reads sharp wherever a sky face shows it.
 				data.requiresDepthOption = CameraOverrideOption.On;
 				view = new View { companion = companion };
 				views.Add(camera, view);
