@@ -59,6 +59,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		readonly PoseCompanion pose;
 		readonly bool shadows;
 		readonly Dictionary<Camera, View> views = new();
+		// An update already under way when this was disposed still calls it once (a scene opened from an update)
+		bool disposed;
 
 		// Every companion camera, of every kind of view: a companion never gets one of its own (the sky view has no reflection,
 		// the reflection no sky view of its own)
@@ -81,6 +83,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 		public void Dispose()
 		{
+			disposed = true;
 			RenderPipelineManager.beginContextRendering -= OnBeginContextRendering;
 #if UNITY_EDITOR
 			UnityEditor.SceneView.beforeSceneGui -= OnBeforeSceneGui;
@@ -135,6 +138,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 		void OnBeginContextRendering(ScriptableRenderContext context, List<Camera> cameras)
 		{
+			if (disposed)
+				return;
 			BeginFrame(cameras);
 		}
 
@@ -161,7 +166,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// </summary>
 		public RenderTexture RenderNow(Camera camera)
 		{
-			if (!Serves(camera))
+			if (disposed || !Serves(camera))
 				return null;
 			var view = ViewOf(camera);
 			view.companion.enabled = false;
@@ -185,7 +190,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// </summary>
 		void OnEditorUpdate()
 		{
-			if (PlayerLoopRenders)
+			if (disposed || PlayerLoopRenders)
 				return;
 			var now = Time.realtimeSinceStartupAsDouble;
 			foreach (var camera in Camera.allCameras)
