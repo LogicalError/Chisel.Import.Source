@@ -62,9 +62,12 @@ namespace AeternumGames.Chisel.Import.Source.Editor
         /// <param name="showErrorDialog">Whether an exception during the import is also shown in a modal dialog. A script
         /// that imports without anyone watching passes false: the dialog would stop the editor until someone clicks it. The
         /// exception is logged either way, and kept in <see cref="LastImportException"/>.</param>
+        /// <param name="bakeLighting">Whether the import ends by baking the scene's lighting, which bakes the reflection
+        /// probes with it. The bake can take far longer than the import itself; without it the Source surfaces reflect
+        /// nothing until Generate Lighting is run.</param>
         /// <returns>The new map root ("Source Map - " and the file name), or null when no path is given. After an exception
         /// it is the part that was imported before it: check <see cref="LastImportException"/> before saving it.</returns>
-        public static GameObject ImportMap(string path, bool showErrorDialog = true)
+        public static GameObject ImportMap(string path, bool showErrorDialog = true, bool bakeLighting = true)
 		{
             LastImportException = null;
             var phases = new ImportPhases();
@@ -258,7 +261,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     phases.End("probe volumes");
 
                     // A bake that fails costs the map its reflections, not the import (VmfReflectionProbes.Bake)
-                    if (reflectionProbes != null)
+                    if (reflectionProbes != null && bakeLighting)
                     {
                         EditorUtility.DisplayProgressBar("Chisel: Importing Source Engine Map", "Baking reflection probes...", 0.97f);
                         activateStopwatch.Restart();
