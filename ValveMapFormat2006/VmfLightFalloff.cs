@@ -7,10 +7,10 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 	/// </summary>
 	/// <remarks>
 	/// VRAD (utils/vrad/lightmap.cpp, SetLightFalloffParams and GatherSampleLight) lights a surface with
-	/// intensity / (c + l·d + q·d²), d in units and at least 1. Without a fifty percent distance, the
-	/// intensity is scaled by c + 100·l + 10000·q, so "_light" is the brightness at 100 units. With one,
+	/// intensity / (c + l*d + q*d^2), d in units and at least 1. Without a fifty percent distance, the
+	/// intensity is scaled by c + 100*l + 10000*q, so "_light" is the brightness at 100 units. With one,
 	/// c, l and q come from a curve through 1 at 0, 1/2 at the fifty and 1/256 at the zero percent
-	/// distance, with a fade near the end. URP's punctual lights fall off as intensity / d² (meters)
+	/// distance, with a fade near the end. URP's punctual lights fall off as intensity / d^2 (meters)
 	/// inside a smooth range window, which is the same curve for the two thirds of the campaign's
 	/// lights that are purely quadratic. The rest get the inverse square that is closest in log space
 	/// over the distances they light.
@@ -122,8 +122,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		public const float NearestFitDistance = 32;
 
 		/// <summary>
-		/// The inverse square, strength / d², that is closest to this falloff in log space over the distances
-		/// from <see cref="NearestFitDistance"/> to <paramref name="farthest"/> (units): strength in units².
+		/// The inverse square, strength / d^2, that is closest to this falloff in log space over the distances
+		/// from <see cref="NearestFitDistance"/> to <paramref name="farthest"/> (units): strength in units^2.
 		/// </summary>
 		public readonly float FitInverseSquare(float farthest)
 		{
@@ -168,9 +168,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// <remarks>
 		/// ParseLightSpot: the inner cone defaults to 10 degrees and the outer one to the inner, the outer is
 		/// never less than the inner, both are held to 90, and a light whose cones are both 180 is a point
-		/// light. GatherSampleLight lights a direction θ off the axis with cos θ, times
-		/// ((cos θ - cos outer) / (cos inner - cos outer))^exponent between the cones (an exponent of 0 is 1).
-		/// URP lights its whole inner cone fully and falls off as t² between its angles, so the outer angle is
+		/// light. GatherSampleLight lights a direction theta off the axis with cos theta, times
+		/// ((cos theta - cos outer) / (cos inner - cos outer))^exponent between the cones (an exponent of 0 is 1).
+		/// URP lights its whole inner cone fully and falls off as t^2 between its angles, so the outer angle is
 		/// kept and the inner one is placed where both lights are at half brightness at the same angle.
 		/// </remarks>
 		public static void SpotAngles(float innerCone, float cone, float exponent,
@@ -214,7 +214,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			}
 			var cosHalf = Math.Cos((low + high) / 2);
 
-			// URP: t = (cos θ - cos outer) / (cos inner - cos outer) and t² = 1/2 at that same angle
+			// URP: t = (cos theta - cos outer) / (cos inner - cos outer) and t^2 = 1/2 at that same angle
 			var cosUnityInner = cosOuter + (cosHalf - cosOuter) / Math.Sqrt(0.5);
 			spotAngle = (float)Math.Min(2 * outer, 179);
 			innerSpotAngle = (cosUnityInner >= 1) ? 0 : (float)Math.Min(2 * Math.Acos(cosUnityInner) * 180 / Math.PI, spotAngle);

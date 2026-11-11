@@ -1554,7 +1554,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// The Light.color and brightness of a light's effective "_light".
 		/// </summary>
 		/// <remarks>
-		/// VRAD lights with pow(color / 255, 2.2) × brightness / 255, where 1 is white. URP's lights take a
+		/// VRAD lights with pow(color / 255, 2.2) x brightness / 255, where 1 is white. URP's lights take a
 		/// gamma-space color and a linear intensity, so the key's own color goes straight across, and the
 		/// brightness is the intensity: of a directional light as it is, and of a point or spot light at the
 		/// distance its falloff is relative to (<see cref="SetLightIntensityAndRange"/>).
@@ -1635,8 +1635,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				Distance             = entity.GetFloat("_distance"),
 			});
 
-			// Source's falloff as an inverse square over the distances the light reaches, in units². URP's
-			// intensity is in meters: I / d² at d meters is I · VmfMeters² / d² at d units.
+			// Source's falloff as an inverse square over the distances the light reaches, in units^2. URP's
+			// intensity is in meters: I / d^2 at d meters is I * VmfMeters^2 / d^2 at d units.
 			var farthest = (falloff.EndFade > falloff.StartFade) ? falloff.EndFade : lightMaxRangeUnits;
 			var strength = falloff.FitInverseSquare(farthest);
 			light.color     = color;

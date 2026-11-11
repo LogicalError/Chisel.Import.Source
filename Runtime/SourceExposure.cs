@@ -13,7 +13,7 @@ namespace AeternumGames.Chisel.Import.Source
 	/// </summary>
 	/// <remarks>
 	/// game/client/viewpostprocess.cpp: CLuminanceHistogramSystem measures the gamma-encoded frame before bloom
-	/// over its center 90% × 85% (mat_exposure_center_region_x/y), GetTargetTonemapScalar puts the brightest 2%
+	/// over its center 90% x 85% (mat_exposure_center_region_x/y), GetTargetTonemapScalar puts the brightest 2%
 	/// (mat_tonemap_percent_bright_pixels) at 60% (mat_tonemap_percent_target) and the median at 3% at least
 	/// (mat_tonemap_min_avglum), keeps the scale while the brightest 2% land in the target's own histogram bin, and
 	/// the scale is held in [min, max] (GetExposureRange). How fast it moves there lives in the closed material
