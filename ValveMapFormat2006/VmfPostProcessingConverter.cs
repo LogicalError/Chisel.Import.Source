@@ -252,12 +252,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// single lookup with the image by its contribution. The two agree when that lookup is the
 		/// weighted average of Source's, and the contribution is their total weight (at most 1).
 		/// </remarks>
-		/// <param name="sourceLookups">Each lookup's .raw file: <see cref="SourceLookupSize"/>³ RGB bytes, red varying fastest.</param>
+		/// <param name="sourceLookups">Each lookup's .raw file: <see cref="SourceLookupSize"/>^3 RGB bytes, red varying fastest.</param>
 		/// <param name="weights">How strongly each lookup applies.</param>
 		/// <param name="size">Edge length of the lookup to build: the pipeline's color grading lookup size.</param>
 		/// <param name="contribution">How much of the lookup applies, from 0 to 1.</param>
 		/// <returns>
-		/// The lookup in URP's strip layout, <paramref name="size"/>² wide and <paramref name="size"/>
+		/// The lookup in URP's strip layout, <paramref name="size"/>^2 wide and <paramref name="size"/>
 		/// high: one block of <paramref name="size"/> columns per blue step, red running across a block
 		/// and green running up. Gamma-encoded RGB triplets, row by row from the bottom. Null when a
 		/// lookup is not a .raw lookup, or when no lookup has any weight.
