@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using Chisel.Components;
 using UnityEngine;
@@ -37,6 +38,60 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             this.root = root;
         }
 
+        // The brush entities the game moves itself (Source SDK 2013's server code: doors, buttons, rotating and linear
+        // movers, platforms, trains, tanks, physics boxes)
+        static readonly HashSet<string> kMovingClasses = new(StringComparer.OrdinalIgnoreCase)
+        {
+            "func_door", "func_door_rotating", "func_water_analog", "func_movelinear", "func_rotating", "func_platrot",
+            "func_plat", "func_train", "func_tracktrain", "func_tanktrain", "func_trackchange", "func_trackautochange",
+            "func_button", "func_rot_button", "momentary_rot_button", "func_pushable", "func_guntarget",
+            "func_tank", "func_tankairboatgun", "func_tankapcrocket", "func_tanklaser", "func_tankmortar",
+            "func_tankphyscannister", "func_tankpulselaser", "func_tankrocket", "func_tank_combine_cannon",
+            "func_tank_gatling",
+        };
+
+        /// <summary>
+        /// Whether a brush entity can move: the game moves its class itself, or it is parented to another entity and
+        /// moves with that one. A world brush (null) cannot.
+        /// </summary>
+        public static bool CanMove(VmfEntity entity)
+        {
+            return entity != null &&
+                   (!string.IsNullOrEmpty(entity.GetText("parentname")) ||
+                    kMovingClasses.Contains(entity.ClassName) ||
+                    VmfCollisionLayers.MoverLayerOf(null, entity.ClassName) != null);
+        }
+
+#if UNITY_EDITOR
+        // What being static means for imported geometry: batched, occluding and occluded, seen by reflection probes
+        // (ContributeGI comes with drawing, VmfProbeVolumes.MarkModelInTheBakedLighting)
+        const UnityEditor.StaticEditorFlags kStatic = UnityEditor.StaticEditorFlags.BatchingStatic |
+                                                      UnityEditor.StaticEditorFlags.OccludeeStatic |
+                                                      UnityEditor.StaticEditorFlags.OccluderStatic |
+                                                      UnityEditor.StaticEditorFlags.ReflectionProbeStatic;
+#endif
+
+        /// <summary>
+        /// A model (or anything else imported) static when it cannot move. What can move is only seen by reflection
+        /// probes, where it starts, as the game's cubemaps see it.
+        /// </summary>
+        public static void SetStatic(GameObject gameObject, bool moves)
+        {
+#if UNITY_EDITOR
+            var flags = moves ? UnityEditor.StaticEditorFlags.ReflectionProbeStatic
+                              : UnityEditor.GameObjectUtility.GetStaticEditorFlags(gameObject) | kStatic;
+            UnityEditor.GameObjectUtility.SetStaticEditorFlags(gameObject, flags);
+#endif
+        }
+
+        /// <summary>A brush (or a displacement) as static as the model (or the brush) it is in</summary>
+        public static void SameStatic(GameObject from, GameObject to)
+        {
+#if UNITY_EDITOR
+            UnityEditor.GameObjectUtility.SetStaticEditorFlags(to, UnityEditor.GameObjectUtility.GetStaticEditorFlags(from));
+#endif
+        }
+
         /// <summary>The model a brush with this role goes to. <paramref name="entity"/> is null for a world brush.</summary>
         public ChiselModelComponent ModelFor(VmfBrushRole role, string name, VmfEntity entity, VmfSolid solid)
         {
@@ -45,6 +100,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                 case VmfBrushRole.Trigger:
                 {
                     var model = CreateModel($"{name} {solid.Id}", EntityObject(kTriggersGroup, entity), render: false, collide: true);
+                    SetStatic(model.gameObject, CanMove(entity));
                     model.colliderSettings.isTrigger = true;
                     model.colliderSettings.convex    = true;
                     return model;
@@ -62,7 +118,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                         return SharedModel("Brush Entities", "Details", render: true, collide: true);
 
                     var state = VmfBrushContents.EntityState(entity);
-                    var model = SharedModel("Brush Entities", EntityName(entity), state.render, state.collide, !state.active);
+                    var model = SharedModel("Brush Entities", EntityName(entity), state.render, state.collide, !state.active, CanMove(entity));
                     (model.renderSettings.castShadows, model.renderSettings.receiveShadows) = VmfBrushContents.EntityShadows(entity);
                     // func_physbox is a physics object, which a physics clip stops
                     VmfCollisionLayers.PlaceOnMoverLayer(model.gameObject, null, entity.ClassName);
@@ -71,7 +127,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                 default:
                     // A helper entity keeps its brushes together, under its own name
                     if (entity != null && name == entity.ClassName)
-                        return SharedModel(kToolsGroup, EntityName(entity), render: false, collide: false, entity.IsHidden);
+                        return SharedModel(kToolsGroup, EntityName(entity), render: false, collide: false, entity.IsHidden, CanMove(entity));
                     return SharedModel(kToolsGroup, name, render: false, collide: false);
             }
         }
@@ -83,23 +139,20 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             return string.IsNullOrEmpty(targetName) ? name : $"{name} {targetName}";
         }
 
-        ChiselModelComponent SharedModel(string group, string name, bool render, bool collide, bool hidden = false)
+        ChiselModelComponent SharedModel(string group, string name, bool render, bool collide, bool hidden = false, bool moves = false)
         {
             var key = group + "/" + name;
             if (models.TryGetValue(key, out var model) && model != null)
                 return model;
 
             model = CreateModel(name, Group(group), render, collide);
+            SetStatic(model.gameObject, moves);
 #if UNITY_EDITOR
-            UnityEditor.GameObjectUtility.SetStaticEditorFlags(model.gameObject, 
-				UnityEditor.StaticEditorFlags.BatchingStatic |
-				UnityEditor.StaticEditorFlags.OccludeeStatic |
-				UnityEditor.StaticEditorFlags.OccluderStatic |
-				UnityEditor.StaticEditorFlags.ReflectionProbeStatic);
             // Brushes that draw are level geometry and are lit by VRAD in the game, so they take part in the bake
             // here too. Which of the model's renderers actually do is decided per renderer from the surfaces' flags,
-            // so its shadow-only surfaces still block light and its sky faces still let it through.
-            if (render)
+            // so its shadow-only surfaces still block light and its sky faces still let it through. What moves is lit
+            // by the probes instead.
+            if (render && !moves)
                 VmfProbeVolumes.MarkModelInTheBakedLighting(model.gameObject);
 #endif
 			if (kClipLayers.TryGetValue(name, out var layerName) && layerName != null)

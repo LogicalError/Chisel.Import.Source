@@ -246,6 +246,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			// Every brush is imported. The ones that aren't world geometry (triggers, clips, hints...) go to models
 			// of their own next to the world model, so they never cut it.
 			var brushModels = new VmfBrushModels(model != null ? model.transform.parent : null);
+			// The world (or an instance's world) never moves
+			if (model != null)
+				VmfBrushModels.SetStatic(model.gameObject, moves: false);
 
 			// Which brush and surface shows each side, for the decals the entity import puts on them
 			var brushIndex = VmfBrushIndex.Begin(world);
@@ -802,12 +805,18 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 												VmfEntity entity, VmfSolid solid, VmfBrushRole role, string roleName)
 		{
 			if (role != VmfBrushRole.World && role != VmfBrushRole.Entity)
-				return ChiselComponentFactory.Create<ChiselBrushComponent>($"{roleName} {solid.Id}", brushModels.ModelFor(role, roleName, entity, solid));
+			{
+				var roleModel = brushModels.ModelFor(role, roleName, entity, solid);
+				var roleBrush = ChiselComponentFactory.Create<ChiselBrushComponent>($"{roleName} {solid.Id}", roleModel);
+				VmfBrushModels.SameStatic(roleModel.gameObject, roleBrush.gameObject);
+				return roleBrush;
+			}
 
 			var model = (role == VmfBrushRole.World) ? world : brushModels.ModelFor(role, roleName, entity, solid);
 			var (contents, contentsName) = VmfBrushContents.Of(solid, gameResources);
 			var brush = ChiselComponentFactory.Create<ChiselBrushComponent>($"{contentsName} {solid.Id}", model);
 			brush.Contents = contents;
+			VmfBrushModels.SameStatic(model.gameObject, brush.gameObject);
 			return brush;
 		}
 
@@ -828,6 +837,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             // create a new game object for the displacement.
             GameObject dgo = new GameObject("Displacement");
             dgo.transform.parent = go.transform;
+            VmfBrushModels.SameStatic(go.gameObject, dgo);
             MeshRenderer meshRenderer = dgo.AddComponent<MeshRenderer>();
             meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.TwoSided;
 			MeshFilter meshFilter = dgo.AddComponent<MeshFilter>();
