@@ -166,7 +166,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// </summary>
 		public static SourceReflectionProbes Import(Transform parent, VmfWorld world, string mapName)
 		{
-			// Imports from before Unity baked these kept each probe's cubemap in an EXR of its own, which nothing uses now
+			// Per-probe cubemap EXRs an earlier import wrote are removed: nothing uses them
 			var customBakes = PackagePath.GetAssetPath($"maps/{mapName}/reflection_probes").Replace(System.IO.Path.DirectorySeparatorChar, '/');
 			if (AssetDatabase.IsValidFolder(customBakes))
 				AssetDatabase.DeleteAsset(customBakes);
@@ -264,11 +264,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// The index's file name, which is also the name the texture itself has to carry.
 		/// </summary>
 		/// <remarks>
-		/// Unity requires an asset's main object to be named after its file: CreateAsset renames it silently on the
-		/// first import, so a descriptive name here was never the one on disk anyway. On every LATER import it was
-		/// worse than cosmetic - CopySerialized copies the name along with the pixels, which renamed the saved asset
-		/// out of agreement with its own file and made SaveAssetIfDirty log "Main Object Name ... does not match
-		/// filename" on every reimport of every map.
+		/// Unity requires an asset's main object to be named after its file: CreateAsset renames it on the first
+		/// import, and on a later one CopySerialized copies the name along with the pixels, so any other name puts the
+		/// asset out of agreement with its file ("Main Object Name ... does not match filename").
 		/// </remarks>
 		const string kIndexAssetName = "reflection_probe_index";
 

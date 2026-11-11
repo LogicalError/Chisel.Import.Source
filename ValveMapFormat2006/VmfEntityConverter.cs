@@ -45,10 +45,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         /// bake, which is where Source's came from too.
         /// </summary>
         /// <remarks>
-        /// A Source level has hundreds of lights precisely BECAUSE VRAD baked them - the engine cast realtime shadows
-        /// from only a handful. Importing each as a realtime shadow caster is more than a map of this size can afford:
-        /// URP's additional-light atlas has a fixed maximum size and cannot hold that many shadow maps, so it downscales
-        /// and drops them and logs warnings every frame, each one retained by the console with a full stack trace.
+        /// A Source level has hundreds of lights because VRAD baked them - the engine cast realtime shadows from only a
+        /// handful. URP's additional-light shadow atlas has a fixed size and cannot hold that many shadow maps: it
+        /// downscales and drops them, and warns every frame.
         /// <para>
         /// The sun keeps its shadows: light_environment is one directional light, it is what actually
         /// reads as sunlight, and a directional light costs cascades rather than atlas slices.
@@ -243,10 +242,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						spriteRenderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
 						spriteRenderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
 
-						// Spawnflag 1 is "Start on". A sprite that spells out a spawnflags without
-						// it starts invisible and waits to be triggered - more than half of those
-						// carry a targetname, which is what does the triggering. A sprite that
-						// omits the key entirely is plain decoration and stays on.
+						// Spawnflag 1 is "Start on". A sprite whose spawnflags lack it starts invisible
+						// and waits to be triggered; a sprite that omits the key is decoration and stays on.
 						var startsOn = !entity.TryGetProperty("spawnflags", out int spawnFlags) || (spawnFlags & 1) != 0;
 
 						// Hidden in Hammer means hidden from the compiler too, so it is imported
@@ -256,10 +253,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 					}
 
 					// https://developer.valvesoftware.com/wiki/Env_lightglow
-					// env_lightglow is glare laid over a light source - 1005 in the campaign, three in four
-					// within 64 units of a light. It reacts to the viewer: it fades in with distance, can be
-					// visible from the front only, and hides while the small sphere around it
-					// (GlowProxySize) is out of sight.
+					// env_lightglow is glare laid over a light source. It reacts to the viewer: it fades in
+					// with distance, can be visible from the front only, and hides while the small sphere
+					// around it (GlowProxySize) is out of sight.
 					case "env_lightglow":
 					{
 						if (!TryGetEntityOrigin(entity, out Vector3 origin))
@@ -307,9 +303,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 					// https://developer.valvesoftware.com/wiki/Point_spotlight
 					// point_spotlight is the visible shaft of a spotlight: a beam from its lamp and a halo at
-					// it. Every one in the campaign sets "No Dynamic Light", and each sits on a light_spot
-					// aimed the same way (270 of 271 pairs), so the light itself is already imported - this
-					// is only what makes it look volumetric.
+					// it. Its dynamic light is not imported: the light comes from the light_spot placed with
+					// it, so this is only what makes it look volumetric.
 					case "point_spotlight":
 					{
 						if (!TryGetEntityOrigin(entity, out Vector3 origin))
@@ -362,7 +357,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						break;
 					}
 
-					// Black Mesa's lens flares: up to twenty screen-space elements around a light (VmfLensFlare), drawn by
+					// env_lensflare: up to twenty screen-space elements around a light (VmfLensFlare), drawn by
 					// the LensFlare shader the way the game's client draws them.
 					case "env_lensflare":
 					{
@@ -452,8 +447,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						}
 						if (TryGetModelOf(gameResources, entity, out var model, out var fromClassDefinition))
                         {
-                            // The skin picks the model's material set: lights_florescent01a is off in skin 0
-                            // and on in skin 1. A missing key is skin 0, as in the game.
+                            // The skin picks the model's material set, such as a lamp's off and on states.
+                            // A missing key is skin 0, as in the game.
 							GameObject prefab;
 							try
 							{
@@ -571,7 +566,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                         if (!hit && (hit = Physics.Raycast(go.transform.position + u, -u, out RaycastHit hitInfo6, 0.2f)))
                             raycastHit = hitInfo6;
 
-                        // shouldn't not hit unless the level designer actually messed up.
+                        // only misses when the decal is not placed against a surface.
                         if (hit)
                         {
                             // now we have the normal of the surface to "face align" the decal.
@@ -647,12 +642,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// Gets the lighting group transform or creates it.
-        /// </summary>
-        /// <param name="parent">The parent to create the lighting group under.</param>
-        /// <returns>The transform of the lighting group</returns>
-		/// <summary>
-		/// Creates the Unity light of a light, light_spot or light_environment entity under the map's Lighting group.
+        /// Creates the Unity light of a light, light_spot or light_environment entity under the map's Lighting group.
 		/// </summary>
 		static void ImportLight(Transform parent, VmfEntity entity)
 		{
@@ -918,15 +908,6 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 		static readonly HashSet<string> s_ReportedMissingClassModels = new();
 
-		/// <summary>
-		/// Resolves an entity class to its model using the game's own entity definitions.
-		/// <para>
-		/// NPCs, items and weapons store no model path in the .vmf - the model is chosen by the
-		/// entity class - so the mapping has to come from the FGD the game ships, which is the
-		/// same thing Hammer reads to draw them. No guessing, and nothing game-specific here: the
-		/// definitions are discovered from whichever game is configured.
-		/// </para>
-		/// </summary>
 		/// <summary>
 		/// The classes Import has an import of its own for: everything else is imported as a model, when it has one
 		/// (<see cref="TryGetModelOf"/>). Import's switch dispatches on this, so <see cref="ModelRequests"/> - which asks
@@ -1219,12 +1200,10 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// The size, in texture pixels, that a sprite's "scale" is a multiplier on.
 		/// </summary>
 		/// <remarks>
-		/// Deliberately not read off the imported Material: the texture asset behind it does not
-		/// necessarily exist yet when the entities are converted, and a sprite whose size silently
-		/// fell back to a guess would be wrong by exactly the factor between the guess and the real
-		/// texture - half size for every one of the 128x128 glows, which is most of them. The VTF
-		/// header in the game files is there either way, so ask that instead and only use the
-		/// Material when it does have a texture to offer.
+		/// Not read off the imported Material: the texture asset behind it does not necessarily exist yet
+		/// when the entities are converted, and a guessed size would be off by the factor between the guess
+		/// and the real texture. The VTF header in the game files is there either way, so that is asked,
+		/// and the Material only when it does have a texture to offer.
 		/// </remarks>
 		private static bool TryGetSpriteTextureSize(GameResources gameResources, Material spriteMaterial, string spriteName, out Vector2Int size)
 		{
@@ -1253,7 +1232,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		public static void ReleaseImportCaches() => ResetSpriteCaches();
 
 		/// <summary>
-		/// Clears the per-import caches. The effect materials and meshes are assets now (VmfEffectAssets), but one can be
+		/// Clears the per-import caches. The effect materials and meshes are assets (VmfEffectAssets), and one can be
 		/// deleted between imports, so each import looks them up again.
 		/// </summary>
 		private static void ResetSpriteCaches()
@@ -1496,7 +1475,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// RGB in X/Y/Z and the brightness in W.
 		/// </summary>
 		/// <remarks>
-		/// An HDR compile, which is what Black Mesa's maps are, reads "_lightHDR" in place of "_light"
+		/// An HDR compile reads "_lightHDR" in place of "_light"
 		/// whenever it holds a real value, then scales whichever of the two it took by
 		/// "_lightscaleHDR". The color conversion and the range both start from this, so the two
 		/// cannot disagree about how bright a light is.
@@ -1574,12 +1553,6 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Approximates VRAD's baked environment fill with Unity's real-time flat ambient light.
-		/// The Source value is not a full-strength global illumination color: VRAD applies it while
-		/// solving lightmaps, including surface orientation and occlusion. Unity flat ambient has none
-		/// of that attenuation, so a direct conversion washes out the entire map.
-		/// </summary>
-		/// <summary>
 		/// light_environment's sky ambient in linear colour, as VRAD reads it: pow(c / 255, 2.2) * 255, scaled by
 		/// brightness / 255 (LightForString in lightmap.cpp), normalised from VRAD's 0-255 intensities to Unity's 0-1.
 		/// </summary>
@@ -1588,7 +1561,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// and gathers it per sample by tracing a hemisphere of rays that have to reach a sky brush
 		/// (GatherSampleAmbientSkySSE, weighted by the fraction of each ray that does), so an interior with no view of
 		/// the sky receives none of it. Unity's flat ambient is the same light with NO occlusion until the scene is
-		/// baked, which is what the probe volumes an import now sets up are for - before a bake it floods interiors,
+		/// baked, which is what the probe volumes the import sets up are for - before a bake it floods interiors,
 		/// after one the probes carry the occlusion Source gets from the ray traces.
 		/// </remarks>
 		public static Color EnvironmentAmbientLinear(VmfVector4 light)

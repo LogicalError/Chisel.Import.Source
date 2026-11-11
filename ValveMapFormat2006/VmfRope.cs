@@ -55,7 +55,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         /// <summary>
         /// How long the rope is simulated. The client lets a rope sag for 251 steps as it spawns and keeps simulating it
         /// while it moves - near the player, wind never lets it rest - so the shape shown is the one the simulation settles
-        /// on. Every rope in Black Mesa's maps settles within 979 steps; this leaves room for longer, slacker ones.
+        /// on, with room for long, slack ropes to settle.
         /// </summary>
         public const int kSettleSteps = 2000;
 

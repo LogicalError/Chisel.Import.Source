@@ -6,11 +6,10 @@ using Chisel.Import.Source.VPKTools;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// Black Mesa's env_lensflare: up to twenty screen-space elements around a light, which its client draws
-	/// (C_Lensflare in bms/bin/client.dll; the keys are in bin/bms.fgd). The public SDK has none of it, so these rules are
-	/// read off the client's code: the parameter parser (client.dll 0x1022f8d0), DrawModel (0x1022dbe0) and the element
-	/// draw (0x1022e080). The drawing itself is the "Chisel/Import/LensFlare" shader. This builds its mesh: one quad per
-	/// element, carrying the element's parameters in its vertex data.
+	/// env_lensflare: up to twenty screen-space elements around a light, which the game's client draws (C_Lensflare;
+	/// the keys are in the game's FGD). The public SDK has none of it, so these rules follow the client's parameter
+	/// parser, DrawModel and element draw. The drawing itself is the "Chisel/Import/LensFlare" shader. This builds its
+	/// mesh: one quad per element, carrying the element's parameters in its vertex data.
 	/// </summary>
 	public static class VmfLensFlare
 	{

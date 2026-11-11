@@ -180,12 +180,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		// Source's axes as Unity's, in double: SourceEngineUnits.VmfSwizzle trades y and z
 		static double3 SwizzleD(VmfVector3 input) { return new double3(input.X, input.Z, input.Y); }
 
-		// 1.22 / 64: the scale VmfPointsToUnityPlane has always given a plane's distance, (decimal)VmfInvMeters
+		// 1.22 / 64: the scale VmfPointsToUnityPlane gives a plane's distance, (decimal)VmfInvMeters
 		static readonly double kInvMeters = (double)(decimal)SourceEngineUnits.VmfInvMeters;
 
 		/// <summary>
-		/// The pivot of a brush made from a solid: the average of its sides' plane points, the centre the importer has always
-		/// taken, in Unity units and rounded to float FIRST. That float is what the brush's transform carries, so the planes
+		/// The pivot of a brush made from a solid: the average of its sides' plane points, in Unity units and rounded to
+		/// float FIRST. That float is what the brush's transform carries, so the planes
 		/// are made local to exactly it (<see cref="LocalPlaneOf"/>) and rounding it cannot move the brush.
 		/// </summary>
 		public static float3 PivotOf(VmfSolid solid)
@@ -315,10 +315,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						// fallback to default material.
 						if (material == null)
 						{
-							// Unity resolves a full stack trace for every one of these, so the
-							// call count here matters as much as the time: if it is in the
-							// hundreds, the warning itself is the cost and wants de-duplicating
-							// per missing material name.
+							// Each warning costs a full stack trace: with hundreds of missing
+							// materials, the warning itself is the cost.
 							//if (!side.Material.StartsWith("TOOLS"))
 								Debug.LogWarning($"Could not find the Material {side.Material}");
 							material = ChiselDefaultMaterials.Defaults.defaultFloorMaterial;
@@ -738,7 +736,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// own material (<see cref="ImportsItsMaterial"/>), a face that is no displacement as vbsp patches it for a brush face
 		/// and a displacement's as it is - on a world brush and on a brush entity's alike - and a func_water_analog's
 		/// WaterMaterial in place of its faces. Asked for first, they are written together (GameResources.PrepareMaterials)
-		/// rather than one refresh each; VmfWorldMaterialRequestsTests holds this to what Import asks for.
+		/// rather than one refresh each.
 		/// </summary>
 		public static List<(string material, bool isSprite, bool brushFace)> MaterialRequests(GameResources gameResources, VmfWorld world)
 		{

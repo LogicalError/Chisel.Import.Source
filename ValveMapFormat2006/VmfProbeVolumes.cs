@@ -258,10 +258,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// How far virtual offset searches, as a fraction of the brick size. Unity's 0.2 is too short to leave a wall;
-		/// 0.5 recovers everything recoverable on the levels tried, and 1.0 recovers nothing further. 0.5 is taken rather
-		/// than 1.0 because the smaller displacement is the less likely to push a probe THROUGH a thin wall into the
-		/// next room, which would leak light rather than fix it.
+		/// How far virtual offset searches, as a fraction of the brick size. Unity's 0.2 is too short to leave a wall.
+		/// 0.5 rather than 1.0: the smaller displacement is the less likely to push a probe THROUGH a thin wall into
+		/// the next room, which would leak light rather than fix it.
 		/// </summary>
 		const float kSearchMultiplier = 0.5f;
 

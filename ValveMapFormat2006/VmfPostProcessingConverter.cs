@@ -38,7 +38,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// <summary>A color correction lookup and how strongly it applies.</summary>
 		public sealed class ColorCorrection
 		{
-			/// <summary>The lookup's file in the game, e.g. "materials/colorcorrection/c0a0.raw".</summary>
+			/// <summary>The lookup's file in the game, e.g. "materials/colorcorrection/name.raw".</summary>
 			public string Filename;
 			public float  Weight;
 		}
@@ -359,17 +359,16 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 		/// <summary>Where bloom starts, gamma encoded as URP's threshold is.</summary>
 		/// <remarks>
-		/// Source's bloom starts on fairly dim pixels, and a threshold of 1 left lamps without the halos they have
-		/// in game. 0.5 matches a game screenshot.
+		/// Source's bloom starts on fairly dim pixels: at a threshold of 1 lamps lose the halos they have in game.
 		/// </remarks>
 		public const float BloomThreshold = 0.5f;
 
 		/// <summary>URP's bloom intensity for each unit of the map's bloom scale.</summary>
 		/// <remarks>
-		/// The station's look was picked under Post Processing v2, which turned the map's bloom scale of
-		/// 0.7 into 2^(0.7 / 10) - 1 = 0.05 for each of the six levels of its bloom pyramid and added the
-		/// levels up, 0.3 in all. URP blends its levels into one instead, so the same bloom needs the
-		/// whole 0.3 as its intensity. Source's own bloom is linear in the scale.
+		/// Post Processing v2 turned a bloom scale of 0.7 into 2^(0.7 / 10) - 1 = 0.05 for each of the six
+		/// levels of its bloom pyramid and added the levels up, 0.3 in all. URP blends its levels into one
+		/// instead, so the same bloom needs the whole 0.3 as its intensity. Source's own bloom is linear in
+		/// the scale.
 		/// </remarks>
 		public const float BloomIntensityPerScale = 0.43f;
 
@@ -407,7 +406,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				Debug.Log($"Source map import (fog): {fogController.GetText("targetname")} - " +
 						  (fog.Enabled ? $"{fog.Start:0.#} m to {fog.End:0.#} m, at most {fog.MaxDensity:0.##} dense" : "off"));
 
-			// A fixed exposure from before it
+			// A fixed exposure an earlier import put in the profile
 			if (profile.TryGet(out ColorAdjustments colorAdjustments))
 			{
 				profile.Remove<ColorAdjustments>();
@@ -601,7 +600,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			if (profile != null)
 				return profile;
 
-			// A map imported before the switch to URP has a Post Processing v2 profile there.
+			// A map imported for Post Processing v2 has its profile there.
 			if (System.IO.File.Exists(destinationPath))
 				AssetDatabase.DeleteAsset(UnityAssets.GetAssetPath(destinationPath).Replace(System.IO.Path.DirectorySeparatorChar, '/'));
 			profile = ScriptableObject.CreateInstance<VolumeProfile>();
@@ -725,8 +724,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			}
 		}
 
-		// A map imported before the switch to URP has a Post Processing v2 volume under its root and a
-		// Post-process Layer on its cameras, and URP renders neither.
+		// A map imported for Post Processing v2 has its volume under its root and a Post-process Layer
+		// on its cameras, and URP renders neither.
 		static void RemoveBuiltInPostProcessing(GameObject gameObject)
 		{
 #if COM_UNITY_POSTPROCESSING

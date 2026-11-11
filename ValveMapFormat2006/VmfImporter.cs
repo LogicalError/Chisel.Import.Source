@@ -68,8 +68,6 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                 // parse exactly as if they had been written in place.
                 // They are still flagged, because hidden objects do NOT survive compilation - vbsp's
                 // chunk parser has no handler for `hidden` either, so it skips the whole block.
-                // Verified against the shipped background02.bsp: every class that appears in the
-                // compiled entity lump appears exactly as many times as the VMF has *shown* ones.
                 bool[] closureIsHidden = new bool[64];
                 int braceDepth = 0;
                 int hiddenNesting = 0;
@@ -96,13 +94,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                         if (isHiddenWrapper) hiddenNesting++;
                         else { closures[depth] = previousLine; depth++; }
                         // Only a real closure starts a new object. A `hidden` wrapper stays at the
-                        // level it was written in, so the line after it belongs to the closure we
-                        // were ALREADY in - flagging it would make that line look like the first
-                        // line of a fresh object at that level. An entity's own hidden solids
-                        // (`entity { ... hidden { solid { ... } } }`) hit exactly that: the `solid`
-                        // line was read as the start of a new entity, adding a classname-less
-                        // phantom to the world and re-pointing `entity` at it, so the hidden solids
-                        // were attached to the phantom instead of the entity that owns them.
+                        // level it was written in, so the line after it belongs to the closure that is
+                        // already open, not to a new object at that level.
                         justEnteredClosure = !isHiddenWrapper;
                         continue;
                     }
@@ -371,13 +364,6 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// Tries to parse a key value line.
-        /// </summary>
-        /// <param name="line">The line (e.g. '"editorversion" "400"').</param>
-        /// <param name="key">The key that was found.</param>
-        /// <param name="value">The value that was found.</param>
-        /// <returns>True if successful else false.</returns>
-        /// <summary>
         /// Splits a key/value line into the key and the value's text, as written.
         /// </summary>
         /// <param name="line">The line (e.g. '"targetname" "cable_1"').</param>
@@ -388,7 +374,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             text = null;
 
             if (!line.Contains('"')) return false;
-            if (line.Count(c => c == '"') != 4) return false; // fixes 'ep1_c17_03.vmf' "rulescript" with newline in the value.
+            if (line.Count(c => c == '"') != 4) return false; // a value can hold a newline
             int idx = line.IndexOf('"', 1);
 
             key = line.Substring(1, idx - 1);
@@ -404,8 +390,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             if (rawvalue.Length == 0) return false;
 
             string rawvalue_string = rawvalue;
-            rawvalue = rawvalue.Replace("--", "-"); // fixes 'd2_coast_05.vmf' with "-8 --64 -64" double negative.
-            rawvalue = System.Text.RegularExpressions.Regex.Replace(rawvalue, @"\s+", " "); // fixes 'd2_prison_07.vmf' having two spaces in a vector declaration.
+            rawvalue = rawvalue.Replace("--", "-"); // a vector can hold a double negative ("-8 --64 -64")
+            rawvalue = System.Text.RegularExpressions.Regex.Replace(rawvalue, @"\s+", " "); // or two spaces between its numbers
 
             int vi;
             float vf;
@@ -441,7 +427,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                 return true;
             }
             // detect alternate vector3 definition.
-            else if (rawvalue.Count(c => c == ' ') == 2 && rawvalue.All(c => " e-.0123456789[]".Contains(c))) // "e" exponent occurs here fixing 'ep2_outland_07_barn.vmf'.
+            else if (rawvalue.Count(c => c == ' ') == 2 && rawvalue.All(c => " e-.0123456789[]".Contains(c))) // a number can carry an "e" exponent
             {
                 string[] values = rawvalue.Replace("[", "").Replace("]", "").Split(' ');
                 value = new VmfVector3(float.Parse(values[0], CultureInfo.InvariantCulture), float.Parse(values[1], CultureInfo.InvariantCulture), float.Parse(values[2], CultureInfo.InvariantCulture));
@@ -468,7 +454,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// Tries the parse displacement vector rows.
+        /// Tries to parse displacement vector rows.
         /// </summary>
         /// <param name="line">The line (e.g. "row0" "0 0 1 0 0 1 0 0 1 0 0 -1 0 0 1").</param>
         /// <param name="key">The key that was found.</param>
@@ -498,7 +484,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// Tries the parse displacement float rows.
+        /// Tries to parse displacement float rows.
         /// </summary>
         /// <param name="line">The line (e.g. "row0" "40 20 5 10 71.2452").</param>
         /// <param name="key">The key that was found.</param>

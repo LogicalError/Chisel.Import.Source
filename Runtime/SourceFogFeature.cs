@@ -127,9 +127,8 @@ namespace AeternumGames.Chisel.Import.Source
 			if (parameters.z <= 0 || parameters.y <= parameters.x)
 				return;
 
-			// How far away everything is IS the fog. Without it every pixel would be fogged by the same amount, which
-			// is not a weaker version of the effect but an opaque sheet of fog colour over the frame - and one that
-			// still looks plausible in a screenshot, so it has to be refused here rather than rendered.
+			// How far away everything is IS the fog: without it every pixel would be fogged by the same amount, an
+			// opaque sheet of fog colour over the frame, so such a view is skipped.
 			var depth = resourceData.cameraDepthTexture;
 			if (!depth.IsValid())
 				return;
