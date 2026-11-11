@@ -48,6 +48,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		readonly VmfBrushIndex brushes;
 		readonly Dictionary<string, DecalMaterial> materials = new();
 		readonly Dictionary<ChiselModelComponent, Transform> groups = new();
+		// the overlays' RenderOrder: decals stack in hierarchy order, so a higher one goes after the lower ones
+		readonly Dictionary<Transform, int> renderOrders = new();
 		readonly Dictionary<(int solidId, int sideIndex), Face> overlayFaces = new();
 		List<Face> faces;
 
@@ -363,12 +365,14 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 					surfaceTargets.Add(new ChiselDecalSurfaceTarget { brush = face.brush, surfaceIndex = face.surfaceIndex });
 				}
 				VmfDecalPlacement.GetDepth(minDistance, frontDistance, out var centerDistance, out var depth);
-				VmfDecalPlacement.ToChisel(frame, centerDistance, depth, data.renderOrder,
+				VmfDecalPlacement.ToChisel(frame, centerDistance, depth,
 										   out var position, out var rotation, out var settings);
 
 				var name = $"{data.gameObject.name}" + (number > 0 ? $" ({number})" : "");
 				var gameObject = new GameObject(name);
-				gameObject.transform.SetParent(GetGroup(pair.Key), false);
+				var group = GetGroup(pair.Key);
+				gameObject.transform.SetParent(group, false);
+				PlaceByRenderOrder(group, gameObject.transform, data.renderOrder);
 				gameObject.transform.SetPositionAndRotation(position, rotation);
 				// A named decal is applied when it is fired, and a hidden one is not in the game at all
 				if (!data.gameObject.activeSelf ||
@@ -381,6 +385,16 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				decal.SetTargets(surfaceTargets);
 				created++;
 			}
+		}
+
+		// After every decal of its render order or a lower one, before the higher ones
+		void PlaceByRenderOrder(Transform group, Transform decal, int order)
+		{
+			renderOrders[decal] = order;
+			var index = group.childCount - 1;
+			while (index > 0 && renderOrders.TryGetValue(group.GetChild(index - 1), out var before) && before > order)
+				index--;
+			decal.SetSiblingIndex(index);
 		}
 
 		Transform GetGroup(ChiselModelComponent model)

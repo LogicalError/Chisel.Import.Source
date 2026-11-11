@@ -200,7 +200,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// The Chisel decal for a frame: its GameObject's position and rotation, in Unity space, and its settings.
 		/// The decal looks along -normal with the image's up as its up, so its local +x is the frame's right.
 		/// </summary>
-		public static void ToChisel(in Frame frame, double centerDistance, double depth, int order,
+		public static void ToChisel(in Frame frame, double centerDistance, double depth,
 									out float3 position, out quaternion rotation, out ChiselDecalSettings settings)
 		{
 			position = (float3)ToUnityPosition(frame.center);
@@ -214,7 +214,6 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			settings.center      = new float3(0, 0, (float)(-centerDistance * SourceEngineUnits.VmfInvMeters));
 			settings.projection  = ChiselDecalProjection.Orthographic;
 			settings.transparent = true;
-			settings.order       = order;
 			settings.uvScale     = frame.uvScale;
 			settings.uvOffset    = frame.uvOffset;
 		}
