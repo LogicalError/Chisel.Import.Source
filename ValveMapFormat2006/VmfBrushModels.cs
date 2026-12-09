@@ -59,10 +59,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
 #if UNITY_EDITOR
-        // ContributeGI is set separately (VmfProbeVolumes.MarkModelInTheBakedLighting)
+        // ContributeGI is set separately (VmfProbeVolumes.MarkModelInTheBakedLighting); from 6000.7 occlusion is
+        // culled on the GPU, without occluder flags
         const UnityEditor.StaticEditorFlags kStatic = UnityEditor.StaticEditorFlags.BatchingStatic |
+#if !UNITY_6000_7_OR_NEWER
                                                       UnityEditor.StaticEditorFlags.OccludeeStatic |
                                                       UnityEditor.StaticEditorFlags.OccluderStatic |
+#endif
                                                       UnityEditor.StaticEditorFlags.ReflectionProbeStatic;
 #endif
 
