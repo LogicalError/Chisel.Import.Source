@@ -91,8 +91,11 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			if (settings == null)
 			{
 				settings = new LightingSettings { name = mapName + " lighting" };
-				// Only on creation; an existing asset keeps its lightmapper
+#if !UNITY_7000_0_OR_NEWER
+				// Only on creation; an existing asset keeps its lightmapper. From Unity 7 the Graphics settings'
+				// default light baker decides
 				settings.lightmapper = LightingSettings.Lightmapper.ProgressiveGPU;
+#endif
 				EnsureFolderOf(path);
 				AssetDatabase.CreateAsset(settings, path);
 				changes.Add("created");
@@ -103,11 +106,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				settings.bakedGI = true;
 				changes.Add("baked GI switched on");
 			}
+#if !UNITY_6000_7_OR_NEWER
 			if (settings.realtimeGI)
 			{
 				settings.realtimeGI = false;
 				changes.Add("realtime GI switched off");
 			}
+#endif
 			if (settings.mixedBakeMode != MixedLightingMode.IndirectOnly)
 			{
 				changes.Add($"mixed lighting {settings.mixedBakeMode} -> Baked Indirect");
@@ -154,7 +159,11 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			foreach (var guid in AssetDatabase.FindAssets("t:ProbeVolumeBakingSet"))
 			{
 				var found = AssetDatabase.LoadAssetAtPath<ProbeVolumeBakingSet>(AssetDatabase.GUIDToAssetPath(guid));
+#if UNITY_7000_0_OR_NEWER
+				if (found == null || !found.scenesInBakingSet.Contains(new GUID(sceneGuid)))
+#else
 				if (found == null || !found.sceneGUIDs.Contains(sceneGuid))
+#endif
 					continue;
 				// Often created by Unity; configured anyway, and the change is logged
 				if (ConfigureForALevelBuiltFromSolids(found))
@@ -170,7 +179,11 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			var set = ScriptableObject.CreateInstance<ProbeVolumeBakingSet>();
 			EnsureFolderOf(path);
 			AssetDatabase.CreateAsset(set, path);
+#if UNITY_7000_0_OR_NEWER
+			if (!set.TryAddScene(new GUID(sceneGuid)))
+#else
 			if (!set.TryAddScene(sceneGuid))
+#endif
 			{
 				AssetDatabase.DeleteAsset(path);
 				note = "no baking set (the scene would not join one)";
