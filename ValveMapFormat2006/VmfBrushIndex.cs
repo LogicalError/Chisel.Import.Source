@@ -6,21 +6,14 @@ using Chisel.Core;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// The brush the world import built for each solid, and which of the brush's surfaces shows each of its sides,
-	/// so that the entity import can put decals on the faces Source puts them on.
-	/// <para>
-	/// A side's surface is not simply its index: <c>BrushMeshFactory.CreateFromPlanes</c> makes one polygon per side
-	/// plane that is part of the brush, with the side's index in its <c>descriptionIndex</c>, and a
-	/// <see cref="ChiselBrushComponent"/> numbers its surfaces by polygon (<c>ChiselBrushDefinition.UpdateSurfaces</c>).
-	/// So side k shows as the surface whose polygon had <c>descriptionIndex</c> k, and a side whose plane made no
-	/// polygon shows nowhere.
-	/// </para>
+	/// Maps each solid to the brush the world import built for it, and each side to its brush surface, so the
+	/// entity import can put decals on the right faces.
 	/// </summary>
 	public sealed class VmfBrushIndex
 	{
 		public const int kNoSurface = -1;
 
-		/// <summary>A solid's brush, and per side the brush surface that shows it and whether it is drawn.</summary>
+		/// <summary>A solid's brush, and per side its surface and whether it is drawn.</summary>
 		public readonly struct Entry
 		{
 			public readonly ChiselBrushComponent brush;
@@ -35,7 +28,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			}
 		}
 
-		// The index of the last world import of each map, for the entity import of the same map
+		// The last world import's index per map, used by the entity import
 		static readonly ConditionalWeakTable<VmfWorld, VmfBrushIndex> s_Indices = new();
 
 		readonly Dictionary<int, Entry> solids = new();
@@ -65,10 +58,10 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		public IEnumerable<Entry> Entries => solids.Values;
 
 		/// <summary>
-		/// Records the brush built for a solid. brushMesh is what <c>CreateFromPlanes</c> made of the solid's side
-		/// planes, in side order; sideDrawn says per side whether Source draws it.
+		/// Records the brush built for a solid.
 		/// </summary>
-		// outline: the one the CSG derived from the brush's planes (ChiselBrushDefinition.SetPlanes), null when they make none
+		/// <param name="outline">The outline derived from the brush's planes, or null when they make none.</param>
+		/// <param name="sideDrawn">Per side, whether Source draws it.</param>
 		public void Add(VmfSolid solid, ChiselBrushComponent brush, BrushMesh outline, bool[] sideDrawn)
 		{
 			if (solid == null || brush == null)
@@ -77,9 +70,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Per side of a brush given as its sides' planes, the surface that shows it, or <see cref="kNoSurface"/> when the side
-		/// makes no face. Such a brush has one surface per plane, so a side's surface is its own index, and the derived outline
-		/// has a face for it (descriptionIndex = the plane) only when the side bounds the brush.
+		/// Per side, its surface index, or <see cref="kNoSurface"/> when the side makes no face in the outline.
+		/// A brush made from planes has one surface per plane, so a side's surface index is its own index.
 		/// </summary>
 		public static int[] SideSurfaces(int sideCount, BrushMesh outline)
 		{
@@ -102,7 +94,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return solids.TryGetValue(solidId, out entry);
 		}
 
-		/// <summary>The brush and surface that show a side, when the side is drawn.</summary>
+		/// <summary>The brush and surface of a side, when the side is drawn.</summary>
 		public bool TryGetDrawnSurface(int solidId, int sideIndex, out ChiselBrushComponent brush, out int surfaceIndex)
 		{
 			brush = null;

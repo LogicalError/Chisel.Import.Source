@@ -32,8 +32,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         {
             Output = output;
 
-            // Recent Hammer versions separate the fields with an escape character, older ones with
-            // commas - which is why an old-style parameter can never contain a comma.
+            // Newer Hammer versions separate the fields with an escape character, older ones with commas
             const char kEscape = '\u001b';
             var fields = value.Split(value.IndexOf(kEscape) >= 0 ? kEscape : ',');
             if (fields.Length > 0) Target    = fields[0];

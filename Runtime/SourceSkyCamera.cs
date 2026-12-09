@@ -5,15 +5,12 @@ using UnityEngine.Rendering;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// Source's 3D skybox (sky_camera): a miniature of the far scenery, drawn as the sky behind the level. Source renders it
-	/// first for every view: from the sky_camera's origin plus the eye's position divided by the scale, so it moves a little
-	/// as the eye moves, looking where the eye looks; then it draws the level over it, and the level's sky faces draw nothing,
-	/// so the miniature shows through them (viewrender.cpp, CSkyboxView).
+	/// Source's 3D skybox (sky_camera): a miniature of the far scenery, drawn behind the level and visible through its
+	/// sky faces (CSkyboxView, viewrender.cpp).
 	/// <para>
-	/// Here a hidden camera renders that view for each camera that shows the level, just before it does, into a texture of its
-	/// size (<see cref="SourceViewCompanions"/>). The sky's materials (Skybox/Cubemap Skybox behind everything, Chisel/Source/Sky
-	/// Face on the sky faces) show that texture where they are drawn, and the 2D sky where there is none. The global data
-	/// (_SourceSky3D, _SourceSky3DEnabled) is set per camera, so of several of these the one enabled last is the one in use.
+	/// A hidden companion camera renders the miniature into a texture for each camera that shows the level
+	/// (<see cref="SourceViewCompanions"/>). The skybox and Sky Face materials show that texture, or the 2D sky when
+	/// there is none. The global data is set per camera: with several of these, the one enabled last is used.
 	/// </para>
 	/// </summary>
 	[ExecuteAlways, DisallowMultipleComponent]
@@ -22,18 +19,16 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// <summary>sky_camera's scale: the level is this many times the size of the miniature</summary>
 		public float scale = 16;
 
-		/// <summary>Where Source's world origin is: the imported map's root. Without one, the world's origin</summary>
+		/// <summary>The imported map's root, which is Source's world origin. Null means Unity's world origin.</summary>
 		public Transform level;
 
-		/// <summary>The sky view's near plane: Source draws the sky from 2 units out (CSkyboxView::DrawInternal)</summary>
+		/// <summary>The sky view's near plane: 2 Source units, as in CSkyboxView::DrawInternal</summary>
 		public float nearClipPlane = 0.038f;
 
 		/// <summary>
-		/// sky_camera's own fog, which the 3D skybox is drawn with instead of the level's. Its distances are the map's
-		/// fogstart and fogend DIVIDED BY THE SCALE, because the miniature is that many times smaller - Source does the
-		/// division at render time (CSkyboxView::Enable3dSkyboxFog: <c>FogStart(GetSkyboxFogStart() * 1/scale)</c>), and
-		/// the importer does it here so the numbers stored are the ones this view is drawn with. maxDensity is NOT
-		/// scaled. See <see cref="SourceFog"/> for what the numbers mean.
+		/// sky_camera's own fog, used for the 3D skybox instead of the level's. The distances are already divided by
+		/// <see cref="scale"/>, as CSkyboxView::Enable3dSkyboxFog does at render time; maxDensity is not scaled.
+		/// See <see cref="SourceFog"/>.
 		/// </summary>
 		[Header("sky_camera's own fog")]
 		public bool  fogEnabled;
@@ -45,12 +40,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		public float fogEnd        = 17.16f;
 		public float fogMaxDensity = 1.0f;
 
-		// Every sky camera in the scene, so the fog pass can ask whether a camera is one of their views
+		// For the fog pass to find the sky camera a companion belongs to
 		static readonly List<SourceSkyCamera> s_All = new List<SourceSkyCamera>();
 
 		/// <summary>
-		/// The fog a camera draws the 3D skybox with, when the camera is a sky view's own companion. False for every
-		/// other camera, which is then fogged with the level's own <see cref="SourceFog"/>.
+		/// The 3D skybox fog for a sky view's companion camera. False for any other camera, which uses
+		/// the level's <see cref="SourceFog"/>.
 		/// </summary>
 		public static bool TryGetSkyFog(Camera camera, out Color color, out Color colorSecondary,
 										out Vector4 parameters, out Vector4 direction)
@@ -96,12 +91,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Where Source's sky view looks from for an eye (CSkyboxView::DrawInternal): the sky_camera's origin plus the eye's
-		/// position in the level divided by the scale, looking exactly where the eye looks.
-		/// <para>
-		/// The view is never turned. sky3dparams_t carries only scale, origin, area and fog (playernet_vars.h), and
-		/// sky_camera's use_angles sets the fog's direction, not the view's - see VmfEntityConverter's sky_camera case.
-		/// </para>
+		/// The sky view's pose for an eye: the sky_camera's origin plus the eye's position divided by the scale, with the
+		/// eye's rotation (CSkyboxView::DrawInternal). sky_camera's angles don't rotate the view.
 		/// </summary>
 		public static void SkyPose(Vector3 eye, Quaternion eyeRotation, Vector3 levelOrigin, Vector3 skyOrigin, float scale,
 								   out Vector3 position, out Quaternion rotation)
@@ -111,8 +102,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Renders the sky view for a camera that renders on request (RenderPipeline.SubmitRenderRequest), which begins no frame
-		/// that would draw it; the camera then shows it when it renders. Returns the sky view, or null when there is none.
+		/// Renders the sky view for a camera rendered with RenderPipeline.SubmitRenderRequest, which doesn't trigger
+		/// the companions. Returns the sky view, or null when there is none.
 		/// </summary>
 		public RenderTexture RenderFor(Camera camera)
 		{
@@ -132,7 +123,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return true;
 		}
 
-		// Each camera that has a sky view shows it; everything else, the sky views themselves included, shows the 2D sky
+		// Cameras without a sky view, including the sky views themselves, show the 2D sky
 		void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
 		{
 			var target = (companions != null && !SourceViewCompanions.IsCompanion(camera)) ? companions.TargetOf(camera) : null;

@@ -9,33 +9,25 @@ using UnityEngine.Rendering;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// A map's env_cubemap entities as Unity reflection probes, baked by Unity like any other (Generate Lighting, or Bake
-	/// Reflection Probes), and the volume that hands each Source surface the probe nearest to it
-	/// (<see cref="SourceReflectionProbes"/>).
-	/// <para>
-	/// Source gives brush sides the env_cubemap nearest to them when the map compiles - unless an env_cubemap's "sides" key
-	/// claims them, which a lookup per pixel can't follow - and models the one nearest to them as they draw.
-	/// </para>
+	/// Imports a map's env_cubemap entities as baked Unity reflection probes, with a volume that gives each Source
+	/// surface its nearest probe (<see cref="SourceReflectionProbes"/>). An env_cubemap's "sides" key is not supported.
 	/// </summary>
 	public static class VmfReflectionProbes
 	{
-		/// <summary>The texels of a cubemap that asks for no size: the game's default</summary>
+		/// <summary>The default cubemap size, in texels</summary>
 		const int kDefaultSize = 32;
 		const int kMinResolution = 16;
 		const int kMaxResolution = 2048;
 
-		/// <summary>The most cells the nearest-probe volume has, which keeps it within a few megabytes</summary>
+		/// <summary>The maximum cell count of the nearest-probe volume, to keep it within a few megabytes</summary>
 		const int kMaxCells = 2000000;
 
-		/// <summary>How far the volume reaches past the map's brushes, in world units: displacements rise above the brushes they are on</summary>
+		/// <summary>Padding around the map's brushes, in world units, since displacements can rise above their brushes</summary>
 		const float kVolumePadding = 4.0f;
 
 		/// <summary>
-		/// The texels an env_cubemap asks for, as the game reads its "cubemapsize": vbsp stores the value in the BSP as a
-		/// byte (dcubemapsample_t.size is an unsigned char, map.cpp IntForKey), and the engine takes 0 as the default
-		/// (mat_envmaptgasize, "32.0") and n as 1 &lt;&lt; (n - 1) (gl_rmisc.cpp). So "256" - a size in texels typed where
-		/// the exponent goes - is stored as 0 and gets the default. Read as an exponent it would ask for 2048, which
-		/// makes every probe of the map bake at that.
+		/// The size in texels for an env_cubemap's "cubemapsize": 0 is the default, n is 1 &lt;&lt; (n - 1). vbsp
+		/// stores the value as a byte (dcubemapsample_t.size), so a size typed in texels such as "256" wraps to 0.
 		/// </summary>
 		public static int CubemapResolution(int cubemapSize)
 		{
@@ -44,8 +36,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The resolution all of a map's probes are baked at: the shaders take them as one array, whose cubemaps share a size,
-		/// so it is the largest any env_cubemap asks for, within what Unity bakes.
+		/// The resolution for all of a map's probes, which share one array in the shaders: the largest any env_cubemap
+		/// asks for, within what Unity can bake.
 		/// </summary>
 		public static int ProbeResolution(IEnumerable<int> cubemapSizes)
 		{
@@ -55,17 +47,17 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return Mathf.Clamp(resolution == 0 ? kDefaultSize : resolution, kMinResolution, kMaxResolution);
 		}
 
-		/// <summary>The size of the volume's cells: as small as half a unit, and large enough to keep the cells within kMaxCells</summary>
+		/// <summary>The volume's cell size: at least half a unit, and large enough to stay within kMaxCells</summary>
 		public static float CellSize(Vector3 extent)
 		{
 			var volume = Mathf.Max(extent.x, 1e-3f) * Mathf.Max(extent.y, 1e-3f) * Mathf.Max(extent.z, 1e-3f);
 			return Mathf.Max(0.5f, Mathf.Pow(volume / kMaxCells, 1.0f / 3.0f));
 		}
 
-		/// <summary>For each cell of the volume, x first, then y, then z, the index of the probe nearest to the cell's centre</summary>
+		/// <summary>For each cell (x fastest, then y, then z), the index of the probe nearest to the cell's centre</summary>
 		public static ushort[] NearestProbes(IReadOnlyList<Vector3> probes, Vector3 min, Vector3Int cells, float cellSize)
 		{
-			// Sorted along x, a search can stop once the x distance alone is further than the nearest found
+			// Sorted along x, so a search can stop once the x distance alone exceeds the nearest found
 			var order = new int[probes.Count];
 			for (int i = 0; i < order.Length; i++)
 				order[i] = i;
@@ -121,7 +113,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return result;
 		}
 
-		/// <summary>The space the map's brushes take up, in Unity's world</summary>
+		/// <summary>The bounds of the map's brushes, in Unity space</summary>
 		static Bounds MapBounds(VmfWorld world, IEnumerable<Vector3> alsoInside)
 		{
 			var bounds = new Bounds();
@@ -159,14 +151,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Places a reflection probe at every env_cubemap, under a "Reflection Probes" object with the
-		/// <see cref="SourceReflectionProbes"/> that hands them to the shaders, and writes the nearest-probe volume beside the
-		/// map's other assets. The probes are baked later (<see cref="Bake"/>), once the level they reflect is built. Returns
-		/// null for a map without env_cubemaps.
+		/// Places a reflection probe at every env_cubemap under a "Reflection Probes" object with a
+		/// <see cref="SourceReflectionProbes"/>, and writes the nearest-probe volume asset. The probes are baked later
+		/// (<see cref="Bake"/>). Returns null for a map without env_cubemaps.
 		/// </summary>
 		public static SourceReflectionProbes Import(Transform parent, VmfWorld world, string mapName)
 		{
-			// Per-probe cubemap EXRs an earlier import wrote are removed: nothing uses them
+			// Removes the unused per-probe cubemaps written by older imports
 			var customBakes = PackagePath.GetAssetPath($"maps/{mapName}/reflection_probes").Replace(System.IO.Path.DirectorySeparatorChar, '/');
 			if (AssetDatabase.IsValidFolder(customBakes))
 				AssetDatabase.DeleteAsset(customBakes);
@@ -194,22 +185,19 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				probeObject.transform.SetParent(group.transform, false);
 				probeObject.transform.position = VmfWorldConverter.Swizzle(VmfRope.OriginOf(entity)) * SourceEngineUnits.VmfInvMeters;
 				var probe = probeObject.AddComponent<ReflectionProbe>();
-				// Baked with the scene's lighting, so a bake in the Lighting window updates it like any other probe
 				probe.mode = ReflectionProbeMode.Baked;
 				probe.resolution = resolution;
 				probe.hdr = true;
-				// Source's cubemaps reflect as if everything were infinitely far away
+				// Source's cubemaps have no parallax correction
 				probe.boxProjection = false;
-				// Hidden in Hammer means the map compiler leaves it out: imported switched off, and nothing reflects it
+				// vbsp skips hidden entities
 				probeObject.SetActive(!entity.IsHidden);
 				if (entity.IsHidden)
 					continue;
 				probes.Add(probe);
 				positions.Add(probeObject.transform.position);
 			}
-			// Every env_cubemap hidden (all of them in a visgroup that is not auto-shown): the compiler leaves
-			// them all out, so the map reflects as one without env_cubemaps. Their probes stay imported, switched off; a
-			// nearest-probe volume with nothing to point at would throw.
+			// All env_cubemaps hidden: the map has no reflections, and the probes stay inactive
 			if (probes.Count == 0)
 				return null;
 			if (probes.Count > SourceReflectionProbes.kMaxProbes)
@@ -222,7 +210,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 									   Mathf.Max(1, Mathf.CeilToInt(bounds.size.z / cellSize)));
 			var nearest = NearestProbes(positions, bounds.min, cells, cellSize);
 
-			// Unity's own shaders take a probe by its box, so each gets the box around the cells it is nearest to
+			// For Unity's own shaders, each probe's box covers the cells it is nearest to
 			var boxes = new Bounds[positions.Count];
 			var seen = new bool[positions.Count];
 			var cell = 0;
@@ -254,20 +242,16 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return component;
 		}
 
-		/// <summary>The project path of a file under Assets, with the forward slashes the asset database uses</summary>
+		/// <summary>The asset database path of a file under Assets</summary>
 		static string AssetPathOf(string fullPath)
 		{
 			return PackagePath.GetAssetPath(fullPath).Replace(System.IO.Path.DirectorySeparatorChar, '/');
 		}
 
 		/// <summary>
-		/// The index's file name, which is also the name the texture itself has to carry.
+		/// The index's file name, which the texture must also have: Unity requires an asset's main object to be named
+		/// after its file, and CopySerialized copies the name.
 		/// </summary>
-		/// <remarks>
-		/// Unity requires an asset's main object to be named after its file: CreateAsset renames it on the first
-		/// import, and on a later one CopySerialized copies the name along with the pixels, so any other name puts the
-		/// asset out of agreement with its file ("Main Object Name ... does not match filename").
-		/// </remarks>
 		const string kIndexAssetName = "reflection_probe_index";
 
 		static Texture3D SaveIndex(ushort[] nearest, Vector3Int cells, string mapName)
@@ -288,7 +272,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				UnityAssets.Save(index, destinationPath);
 				return AssetDatabase.LoadAssetAtPath<Texture3D>(AssetPathOf(destinationPath));
 			}
-			// Over the one from an earlier import, which keeps its GUID and every scene's reference to it
+			// Overwrite in place to keep the GUID
 			EditorUtility.CopySerialized(index, existing);
 			UnityEngine.Object.DestroyImmediate(index);
 			EditorUtility.SetDirty(existing);
@@ -297,15 +281,11 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Bakes the scene's lighting from the level as it now is, as the Lighting window's Generate Lighting does, which bakes
-		/// the reflection probes with it, and hands them to the shaders. Unity keeps them with the scene's lighting data, so
-		/// the scene has to be saved; an unsaved one gets them from Generate Lighting once it is. While they bake the Source
-		/// surfaces reflect nothing, so no probe bakes in another's reflection from an earlier import.
+		/// Bakes the scene's lighting, including the reflection probes, and hands the probes to the shaders. The scene must
+		/// be saved first. The Source surfaces reflect black during the bake, so stale reflections aren't baked in.
 		/// </summary>
 		/// <remarks>
-		/// Nothing it runs into may leave it: a bake that fails costs the map its reflections, not the import. It is called
-		/// once the map is built, and an exception out of here would go straight out of ImportMap, whose caller then undoes
-		/// the whole import.
+		/// Exceptions are logged, not thrown: a failed bake must not fail the import.
 		/// </remarks>
 		public static void Bake(SourceReflectionProbes component, string mapName)
 		{

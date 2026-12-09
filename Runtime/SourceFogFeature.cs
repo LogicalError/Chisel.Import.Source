@@ -12,10 +12,7 @@ namespace AeternumGames.Chisel.Import.Source
 	/// <summary>
 	/// Renders <see cref="SourceFog"/> over the frame. Does nothing for a camera whose volumes don't turn it on.
 	/// <para>
-	/// The 3D skybox is fogged with its own numbers rather than the level's: Source's sky view divides the fog's start
-	/// and end by the skybox's scale, because the miniature is that many times smaller
-	/// (CSkyboxView::Enable3dSkyboxFog, viewrender.cpp). Its maxdensity is not scaled. A companion camera of a
-	/// <see cref="SourceSkyCamera"/> therefore takes that camera's fog, already divided.
+	/// A <see cref="SourceSkyCamera"/>'s companion is fogged with the sky camera's own fog instead of the level's.
 	/// </para>
 	/// </summary>
 	[DisallowMultipleRendererFeature("Source Fog")]
@@ -36,7 +33,7 @@ namespace AeternumGames.Chisel.Import.Source
 		public override void Create()
 		{
 			m_Pass?.Dispose();
-			// Source fogs the world before post processing: the exposure that follows measures the fogged frame
+			// Before post processing, so exposure measures the fogged frame, as in Source
 			m_Pass = new SourceFogPass { renderPassEvent = RenderPassEvent.BeforeRenderingPostProcessing };
 		}
 
@@ -51,7 +48,6 @@ namespace AeternumGames.Chisel.Import.Source
 					return;
 			}
 			m_Pass.Material = m_Material;
-			// The fog needs to know how far away everything is
 			m_Pass.ConfigureInput(ScriptableRenderPassInput.Depth);
 			renderer.EnqueuePass(m_Pass);
 		}
@@ -71,8 +67,7 @@ namespace AeternumGames.Chisel.Import.Source
 		static readonly int s_ColorSecondary = UnityEngine.Shader.PropertyToID("_SourceFogColorSecondary");
 		static readonly int s_Params         = UnityEngine.Shader.PropertyToID("_SourceFogParams");
 		static readonly int s_Direction      = UnityEngine.Shader.PropertyToID("_SourceFogDirection");
-		// Sampled by name rather than through SampleSceneDepth, so the pass reads the texture it declared instead of
-		// whatever _CameraDepthTexture happens to hold when it runs
+		// Bound explicitly instead of using SampleSceneDepth, so the pass reads the depth texture it declared
 		static readonly int s_Depth          = UnityEngine.Shader.PropertyToID("_SourceFogDepth");
 
 		public Material Material { get; set; }
@@ -104,13 +99,12 @@ namespace AeternumGames.Chisel.Import.Source
 			if (camera == null)
 				return;
 
-			// Never fog a reflection probe's bake, nor a preview. A probe's cubemap is radiance, sampled later from
-			// every distance and direction; fog is a function of distance from ONE viewpoint, so fogging the bake
-			// paints a single distance's haze into the texture and no later setting can take it out again.
+			// Reflection probe bakes and previews are not fogged: fog depends on the viewer's distance, and a baked
+			// probe is viewed from everywhere
 			if (camera.cameraType == CameraType.Reflection || camera.cameraType == CameraType.Preview)
 				return;
 
-			// The 3D skybox's own fog when this is its view, the level's otherwise
+			// The 3D skybox view uses its own fog
 			Color color, colorSecondary;
 			Vector4 parameters, direction;
 			if (!SourceSkyCamera.TryGetSkyFog(camera, out color, out colorSecondary, out parameters, out direction))
@@ -127,8 +121,7 @@ namespace AeternumGames.Chisel.Import.Source
 			if (parameters.z <= 0 || parameters.y <= parameters.x)
 				return;
 
-			// How far away everything is IS the fog: without it every pixel would be fogged by the same amount, an
-			// opaque sheet of fog colour over the frame, so such a view is skipped.
+			// Without depth every pixel would get the same fog, so the view is skipped
 			var depth = resourceData.cameraDepthTexture;
 			if (!depth.IsValid())
 				return;
@@ -152,8 +145,7 @@ namespace AeternumGames.Chisel.Import.Source
 				data.Direction      = direction;
 
 				builder.UseTexture(source, AccessFlags.Read);
-				// Declaring it is what binds _CameraDepthTexture for this pass. ConfigureInput only asks the renderer
-				// to produce one; without this the shader samples nothing and every pixel comes back the same.
+				// ConfigureInput only makes the renderer produce depth; the pass must also declare it to read it
 				builder.UseTexture(depth, AccessFlags.Read);
 				builder.SetRenderAttachment(destination, 0, AccessFlags.Write);
 				builder.SetRenderFunc((PassData pass, RasterGraphContext context) =>

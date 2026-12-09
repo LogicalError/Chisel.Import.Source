@@ -41,8 +41,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         public List<List<VmfVector3>> Offsets = new List<List<VmfVector3>>();
         public List<List<VmfVector3>> OffsetNormals = new List<List<VmfVector3>>();
         /// <summary>
-        /// Hammer's painted alpha, 0..255 per vertex, rows like <see cref="Distances"/>: the weight a blending
-        /// material (LightmappedGeneric with $basetexture2) mixes its second layer in by.
+        /// The painted alpha per vertex (0..255), in rows like <see cref="Distances"/>: the blend weight of a
+        /// blending material's second layer.
         /// </summary>
         public List<List<float>> Alphas = new List<List<float>>();
 

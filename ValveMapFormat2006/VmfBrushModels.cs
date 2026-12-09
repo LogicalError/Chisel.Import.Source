@@ -6,18 +6,16 @@ using UnityEngine;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
     /// <summary>
-    /// The models for the brushes that aren't world geometry, made when the first one needs them, next to the world
-    /// model under the map's root:
+    /// The models for brushes that aren't world geometry, created on demand next to the world model:
     /// <list type="bullet">
-    /// <item>"Clips": a model per kind of clip or invisible collider, which only makes colliders;</item>
-    /// <item>"Triggers": an object per trigger entity, with a model per brush that only makes a convex trigger collider
-    /// (a trigger collider has to be convex, and a brush is);</item>
-    /// <item>"Tool Brushes": light blockers, which only cast shadows, and everything else that makes nothing: hints,
-    /// origins, and a model per vis or effect entity.</item>
-    /// <item>"Brush Entities": a model per brush entity that vbsp compiles on its own (func_brush, func_door...), which
-    /// draws and collides as the entity does when the map starts (<see cref="VmfBrushContents.EntityState"/>).</item>
+    /// <item>"Clips": a collider-only model per kind of clip.</item>
+    /// <item>"Triggers": an object per trigger entity, with a convex trigger collider model per brush.</item>
+    /// <item>"Tool Brushes": shadow-only light blockers, and models that make nothing (hints, origins, vis and
+    /// effect entities).</item>
+    /// <item>"Brush Entities": a model per brush entity (func_brush, func_door...), rendering and colliding as the
+    /// entity does at map start (<see cref="VmfBrushContents.EntityState"/>).</item>
     /// </list>
-    /// Everything sits at the root's origin, as the world model does, so the brushes' map coordinates hold.
+    /// Everything sits at the root's origin, like the world model.
     /// </summary>
     public sealed class VmfBrushModels
     {
@@ -25,7 +23,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         const string kTriggersGroup = "Triggers";
         const string kToolsGroup    = "Tool Brushes";
 
-        // Unity layers for the clips, which only block some movers (VmfCollisionLayers), when the project has them
+        // The clips' layers (VmfCollisionLayers)
         static readonly IReadOnlyDictionary<string, string> kClipLayers = VmfCollisionLayers.ClipLayersByModelName;
 
         readonly Transform root;
@@ -38,8 +36,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             this.root = root;
         }
 
-        // The brush entities the game moves itself (Source SDK 2013's server code: doors, buttons, rotating and linear
-        // movers, platforms, trains, tanks, physics boxes)
+        // Brush entity classes that move
         static readonly HashSet<string> kMovingClasses = new(StringComparer.OrdinalIgnoreCase)
         {
             "func_door", "func_door_rotating", "func_water_analog", "func_movelinear", "func_rotating", "func_platrot",
@@ -51,8 +48,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         };
 
         /// <summary>
-        /// Whether a brush entity can move: the game moves its class itself, or it is parented to another entity and
-        /// moves with that one. A world brush (null) cannot.
+        /// Whether a brush entity can move: its class moves, or it has a parent. A world brush (null) can't.
         /// </summary>
         public static bool CanMove(VmfEntity entity)
         {
@@ -63,8 +59,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
 #if UNITY_EDITOR
-        // What being static means for imported geometry: batched, occluding and occluded, seen by reflection probes
-        // (ContributeGI comes with drawing, VmfProbeVolumes.MarkModelInTheBakedLighting)
+        // ContributeGI is set separately (VmfProbeVolumes.MarkModelInTheBakedLighting)
         const UnityEditor.StaticEditorFlags kStatic = UnityEditor.StaticEditorFlags.BatchingStatic |
                                                       UnityEditor.StaticEditorFlags.OccludeeStatic |
                                                       UnityEditor.StaticEditorFlags.OccluderStatic |
@@ -72,8 +67,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 #endif
 
         /// <summary>
-        /// A model (or anything else imported) static when it cannot move. What can move is only seen by reflection
-        /// probes, where it starts, as the game's cubemaps see it.
+        /// Makes an imported object static when it can't move. Objects that can move are only reflection probe
+        /// static, as Source's cubemaps see them at their start position.
         /// </summary>
         public static void SetStatic(GameObject gameObject, bool moves)
         {
@@ -84,7 +79,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 #endif
         }
 
-        /// <summary>A brush (or a displacement) as static as the model (or the brush) it is in</summary>
+        /// <summary>Copies the static flags from a model to a brush, or from a brush to a displacement</summary>
         public static void SameStatic(GameObject from, GameObject to)
         {
 #if UNITY_EDITOR
@@ -111,21 +106,19 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                     return SharedModel(kToolsGroup, name, render: true, collide: false);
                 case VmfBrushRole.Entity:
                 {
-                    // Source compiles func_detail after structural world CSG. Keep all detail brushes in one
-                    // render/collision model so they can be batched and combined with one another, without letting
-                    // them carve holes out of the world model.
+                    // All func_detail brushes share one model, so they don't carve into the world model
                     if (string.Equals(entity?.ClassName, "func_detail", System.StringComparison.OrdinalIgnoreCase))
                         return SharedModel("Brush Entities", "Details", render: true, collide: true);
 
                     var state = VmfBrushContents.EntityState(entity);
                     var model = SharedModel("Brush Entities", EntityName(entity), state.render, state.collide, !state.active, CanMove(entity));
                     (model.renderSettings.castShadows, model.renderSettings.receiveShadows) = VmfBrushContents.EntityShadows(entity);
-                    // func_physbox is a physics object, which a physics clip stops
+                    // func_physbox goes on the physics layer, so physics clips block it
                     VmfCollisionLayers.PlaceOnMoverLayer(model.gameObject, null, entity.ClassName);
                     return model;
                 }
                 default:
-                    // A helper entity keeps its brushes together, under its own name
+                    // A helper entity's brushes share a model named after the entity
                     if (entity != null && name == entity.ClassName)
                         return SharedModel(kToolsGroup, EntityName(entity), render: false, collide: false, entity.IsHidden, CanMove(entity));
                     return SharedModel(kToolsGroup, name, render: false, collide: false);
@@ -148,10 +141,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             model = CreateModel(name, Group(group), render, collide);
             SetStatic(model.gameObject, moves);
 #if UNITY_EDITOR
-            // Brushes that draw are level geometry and are lit by VRAD in the game, so they take part in the bake
-            // here too. Which of the model's renderers actually do is decided per renderer from the surfaces' flags,
-            // so its shadow-only surfaces still block light and its sky faces still let it through. What moves is lit
-            // by the probes instead.
+            // Static rendered brushes are baked, as VRAD lights them; moving ones are lit by probes
             if (render && !moves)
                 VmfProbeVolumes.MarkModelInTheBakedLighting(model.gameObject);
 #endif
@@ -174,7 +164,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
             entityObject = new GameObject(EntityName(entity)).transform;
             entityObject.SetParent(Group(group), false);
-            // Hidden in Hammer means the compiler skips it
+            // vbsp skips hidden entities
             if (entity.IsHidden)
                 entityObject.gameObject.SetActive(false);
             entities[entity] = entityObject;

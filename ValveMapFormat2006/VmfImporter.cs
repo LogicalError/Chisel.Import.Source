@@ -60,14 +60,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                 string[] closures = new string[64];
                 int depth = 0;
 
-                // Hammer wraps anything hidden in the editor in a `hidden { ... }` block. That is a
-                // wrapper, not a nesting level: treating it as one shifts every closures[] test
-                // below down by one, nothing matches, and the contents are silently dropped.
-                // So braces are tracked separately from closure levels: a `hidden` brace is counted
-                // (so the matching `}` balances) but pushes no closure, leaving its contents to
-                // parse exactly as if they had been written in place.
-                // They are still flagged, because hidden objects do NOT survive compilation - vbsp's
-                // chunk parser has no handler for `hidden` either, so it skips the whole block.
+                // Hammer wraps objects hidden in the editor in a `hidden { ... }` block. Its braces are
+                // counted but push no closure, so the contents parse as if written in place. They are
+                // flagged as hidden, because vbsp skips them.
                 bool[] closureIsHidden = new bool[64];
                 int braceDepth = 0;
                 int hiddenNesting = 0;
@@ -93,9 +88,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                         braceDepth++;
                         if (isHiddenWrapper) hiddenNesting++;
                         else { closures[depth] = previousLine; depth++; }
-                        // Only a real closure starts a new object. A `hidden` wrapper stays at the
-                        // level it was written in, so the line after it belongs to the closure that is
-                        // already open, not to a new object at that level.
+                        // A `hidden` wrapper doesn't start a new object
                         justEnteredClosure = !isHiddenWrapper;
                         continue;
                     }
@@ -287,7 +280,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                             world.Entities.Add(entity);
                         }
 
-                        // parse entity properties, keeping their text too - the game reads that (VmfEntity.PropertyText).
+                        // parse entity properties, keeping the raw text too (VmfEntity.PropertyText).
                         if (TryParseKeyText(line, out key, out var text))
                             entity.PropertyText[key] = text;
                         if (TryParsekeyValue(line, out key, out value))

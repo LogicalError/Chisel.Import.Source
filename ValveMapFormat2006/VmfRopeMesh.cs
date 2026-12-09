@@ -3,19 +3,13 @@ using UnityEngine;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// The strip a rope is drawn as: two vertices per render point, with everything the Cable shader needs to widen it
-	/// into a camera-facing ribbon at draw time.
+	/// The strip a rope is drawn as: two vertices per render point, widened into a camera-facing ribbon by the Cable
+	/// shader.
 	/// <para>
-	/// A <see cref="LineRenderer"/> cannot be used for this: its width is WORLD space and its quads are expanded on the
-	/// CPU, so by the time a shader sees a rope there is no centre line left to widen: a distant cable falls below a
-	/// pixel, samples through, and shimmers. Source does not have this problem because it decides a rope's width in
-	/// SCREEN space, per point, per camera (<c>c_rope.cpp</c>'s <c>ShouldUseFakeAA</c>): below a floor it holds the
-	/// rope at that width and takes the difference out of the alpha instead.
-	/// </para>
-	/// <para>
-	/// Doing that needs the centre line to survive into the vertex shader, which is the reason for this mesh. It
-	/// also makes a rope right in several cameras at once - the sky view and the Scene view draw the same ropes in the
-	/// same frame, and a width computed on the CPU can only ever be correct for one of them.
+	/// Not a <see cref="LineRenderer"/>: its width is in world space, so distant ropes become thinner than a pixel and
+	/// shimmer. Like Source (<c>ShouldUseFakeAA</c> in <c>c_rope.cpp</c>), the shader keeps a minimum screen-space
+	/// width and fades the alpha instead, which needs the centre line in the vertex shader. This also works for
+	/// several cameras in the same frame.
 	/// </para>
 	/// </summary>
 	public static class VmfRopeMesh
@@ -23,13 +17,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// <summary>
 		/// Builds the strip, in the rope object's own space.
 		/// <list type="bullet">
-		/// <item><c>POSITION</c> - the point on the rope's centre line, the SAME for both vertices of a pair. The
-		/// shader moves them apart; nothing here knows how far.</item>
-		/// <item><c>TANGENT</c> - xyz along the rope, w the side (-1 or +1), which is what tells the two apart.</item>
+		/// <item><c>POSITION</c> - the point on the centre line, the same for both vertices of a pair.</item>
+		/// <item><c>TANGENT</c> - xyz along the rope, w the side (-1 or +1).</item>
 		/// <item><c>TEXCOORD0</c> - x along the rope (Source's V, see <see cref="VmfRope.TextureStep"/>), y across it.
-		/// The Cable shader samples the two the other way around.</item>
-		/// <item><c>TEXCOORD1</c> - x the rope's half width in metres, so a scene can hold ropes of different widths
-		/// without a material each.</item>
+		/// The Cable shader swaps them when sampling.</item>
+		/// <item><c>TEXCOORD1</c> - x the rope's half width in metres, so ropes of different widths can share a
+		/// material.</item>
 		/// </list>
 		/// </summary>
 		/// <param name="points">The rope's render points, in the rope object's space</param>
@@ -49,12 +42,11 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 			for (int i = 0; i < count; i++)
 			{
-				// Along the rope: the direction through this point, so the two ends use the one segment they have and
-				// every point between them uses the average. A kink that used its own segment would twist the ribbon.
+				// The direction from the previous to the next point, so the ribbon doesn't twist at kinks
 				var previous = points[Mathf.Max(i - 1, 0)];
 				var next     = points[Mathf.Min(i + 1, count - 1)];
 				var along    = next - previous;
-				// Two points on top of each other leave no direction to take; borrow the nearest one that has any
+				// Coincident points have no direction; widen the window until there is one
 				for (int step = 1; along.sqrMagnitude < 1e-12f && step < count; step++)
 				{
 					previous = points[Mathf.Max(i - step, 0)];
@@ -93,12 +85,10 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			mesh.uv        = uv;
 			mesh.uv2       = uv2;
 			mesh.triangles = triangles;
-			// Normals are not authored: the strip faces the camera, so the shader has to work them out at draw time
-			// for the same reason it works the width out there. What is here would only be wrong.
+			// No normals: the strip faces the camera, so the shader computes them
 			mesh.RecalculateBounds();
-			// The shader moves vertices off the centre line, and culling does not know that. At distance the widening
-			// is in screen space and can be metres, so the bounds are padded by enough that a rope is not culled while
-			// part of it is still on screen. A rope is a handful of vertices; generous bounds cost nothing.
+			// The shader widens the strip in screen space, which can be metres at a distance, so the bounds are padded
+			// to keep the rope from being culled while it's on screen
 			var bounds = mesh.bounds;
 			bounds.Expand(2f * Mathf.Max(halfWidth, 0.5f) + 2f);
 			mesh.bounds = bounds;

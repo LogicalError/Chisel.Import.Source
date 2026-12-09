@@ -7,13 +7,8 @@ using UnityEngine;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// Imports Source's decal entities as <see cref="VmfDecal"/> data, without drawing them. See
-	/// <see cref="VmfDecal"/> for how differently Source places each kind.
-	/// <para>
-	/// Values are read the way vbsp and the game read them: keys regardless of case (see
-	/// <see cref="VmfEntity.Properties"/>), a missing number as 0 - what atof and atoi make of the empty string
-	/// a missing key reads as - and integer keys without their fraction, as atoi and atol stop at the point.
-	/// </para>
+	/// Imports Source's decal entities as <see cref="VmfDecal"/> data, without drawing them. Missing numbers
+	/// read as 0, as in Source.
 	/// </summary>
 	public static class VmfDecalConverter
 	{
@@ -35,8 +30,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Where every brush side of a map is: its solid, its position on that solid, and the brush entity
-		/// that owns the solid. An info_overlay names the faces it covers by side id alone.
+		/// Finds a brush side by id: its solid, its index in the solid, and the owning brush entity.
+		/// info_overlay refers to faces by side id only.
 		/// </summary>
 		public sealed class SideIndex
 		{
@@ -91,8 +86,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			var material   = GetText(entity, (type == VmfDecal.DecalType.InfoOverlay) ? "material" : "texture");
 			var gameObject = new GameObject($"{entity.ClassName} {entity.Id} {material}");
 			gameObject.transform.SetParent(GetDecalsGroup(parent), false);
-			// Editor data: the tag keeps it out of builds. The group is left untagged, because whatever
-			// draws decals may well put objects there that a build does need.
+			// Editor-only data. The group itself isn't tagged, since the drawn decals under it are needed in builds.
 			gameObject.tag = kEditorOnlyTag;
 
 			var decal = gameObject.AddComponent<VmfDecal>();
@@ -109,7 +103,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			{
 				case VmfDecal.DecalType.InfoDecal:
 				{
-					// The engine is given only the point, so there is no direction to import.
+					// infodecal has no direction
 					decal.lowPriority = entity.GetInteger("LowPriority") != 0;
 					break;
 				}
@@ -118,7 +112,6 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 					decal.angles   = GetVector(entity, "angles");
 					decal.distance = GetFloat(entity, "Distance");
 
-					// Looking along the forward direction of its angles.
 					SourceEngineUnits.AngleVectors(decal.angles, out var forward, out _, out var up);
 					rotation = LookRotation(ToUnityDirection(forward), ToUnityDirection(up));
 					break;
@@ -143,7 +136,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 					for (int i = 0; i < sideIds.Count; i++)
 						decal.sides[i] = (sideIndex != null) ? sideIndex.Resolve(sideIds[i]) : Unresolved(sideIds[i]);
 
-					// Placed where vbsp places it, looking into the surface, with the texture's v axis up.
+					// Facing into the surface, with the texture's v axis up
 					position = decal.basisOrigin;
 					rotation = LookRotation(-ToUnityDirection(decal.basisNormal), ToUnityDirection(decal.basisV));
 					break;
@@ -153,7 +146,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			gameObject.transform.localPosition = ToUnityPosition(position);
 			gameObject.transform.localRotation = rotation;
 
-			// A hidden entity is skipped by the map compiler as well, so it is not in the game either.
+			// vbsp skips hidden entities
 			if (entity.IsHidden)
 				gameObject.SetActive(false);
 			return decal;
@@ -175,7 +168,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return group;
 		}
 
-		// The same conversion every other entity position goes through (VmfEntityConverter.TryGetEntityOrigin).
+		// Same conversion as VmfEntityConverter.TryGetEntityOrigin
 		static Vector3 ToUnityPosition(Vector3 source)
 		{
 			return SourceEngineUnits.Swizzle(source) * SourceEngineUnits.VmfInvMeters;
@@ -211,10 +204,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The <c>sides</c> key: side ids separated by spaces, which vbsp reads one token at a time. The map
-		/// parser types a value by its shape, so the same key arrives as an int for one id, a VmfVector3 for three,
-		/// a VmfVector4 for four and a string for any other count. Ids stay exact through the vectors' floats up
-		/// to 2^24.
+		/// The <c>sides</c> key: side ids separated by spaces. The parser types values by shape, so it arrives as
+		/// an int, a VmfVector3, a VmfVector4 or a string, depending on the number of ids.
 		/// </summary>
 		static List<int> GetSideIds(VmfEntity entity)
 		{

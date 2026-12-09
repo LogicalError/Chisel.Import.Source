@@ -5,20 +5,17 @@ using UnityEngine.Rendering;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// The planar reflection Source's expensive water shows ($reflecttexture _rt_WaterReflection): the level mirrored in the
-	/// water's plane, rendered for the view before the water is drawn (viewrender.cpp, CReflectionView). Source renders it for the
-	/// water the view is in front of; here each camera gets it for the nearest reflecting water plane below it that it can see,
-	/// from a companion camera (<see cref="SourceViewCompanions"/>) at the mirrored eye whose near plane lies on the water, so
-	/// nothing under the water shows. The Water shader takes it (_SourceWaterReflection) where its surface lies in that plane,
-	/// and the env_cubemap probe elsewhere.
+	/// The planar reflection of Source's expensive water ($reflecttexture, CReflectionView in viewrender.cpp). Each camera
+	/// gets the reflection of the nearest visible water plane below it, rendered by a companion camera
+	/// (<see cref="SourceViewCompanions"/>) at the mirrored eye, clipped at the water. The Water shader uses it on surfaces
+	/// in that plane, and the env_cubemap probe elsewhere.
 	/// <para>
-	/// A mirrored camera is left-handed, and URP has no per-camera switch to turn its culling around. So the companion keeps a
-	/// right-handed frame - the mirrored forward and up, with its right the other way - and what it renders is the reflection
-	/// flipped left to right, which the shader flips back.
+	/// URP can't flip culling per camera, so the companion uses a right-handed frame and renders the reflection
+	/// mirrored left to right; the shader flips it back.
 	/// </para>
 	/// <para>
-	/// The reflecting water is found by its material: a Water material that reflects (_Reflect), on renderers in the loaded
-	/// scenes, its surfaces grouped into planes by height. They are looked for again when those meshes change.
+	/// Water is found by its material (Chisel/Source/Water with _Reflect on), grouped into planes by height, and looked
+	/// for again when those meshes change.
 	/// </para>
 	/// </summary>
 	[ExecuteAlways, DisallowMultipleComponent]
@@ -71,9 +68,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The eye mirrored in the water plane at this height: at the mirrored position, looking along the mirrored forward with
-		/// the mirrored up. That frame is right-handed where the true mirror image is not, so it sees the reflection flipped left
-		/// to right.
+		/// The eye mirrored in the water plane at this height. The resulting frame is right-handed, so the reflection it
+		/// sees is flipped left to right.
 		/// </summary>
 		public static void MirrorPose(Vector3 eye, Quaternion eyeRotation, float height, out Vector3 position, out Quaternion rotation)
 		{
@@ -85,7 +81,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			rotation = Quaternion.LookRotation(forward, up);
 		}
 
-		/// <summary>Adds a triangle facing up to the plane at its height, or starts one</summary>
+		/// <summary>Adds an upward facing triangle to the plane at its height, or starts a new plane</summary>
 		public static void AddToPlanes(List<WaterPlane> planes, Vector3 a, Vector3 b, Vector3 c, float tolerance)
 		{
 			var normal = Vector3.Cross(b - a, c - a);
@@ -115,7 +111,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				   material.HasProperty("_Reflect") && material.GetFloat("_Reflect") > 0.5f;
 		}
 
-		// Looks for the reflecting water again when a mesh it was found on has changed, or the first time
+		// Finds the reflecting water the first time, and again when one of its meshes changed
 		void FindWaterWhenChanged()
 		{
 			if (found)
@@ -168,9 +164,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Renders the reflection for a camera that renders on request (RenderPipeline.SubmitRenderRequest), which begins no
-		/// frame that would draw it; the camera then shows it when it renders. Returns the reflection, or null when the camera
-		/// sees no reflecting water.
+		/// Renders the reflection for a camera rendered with RenderPipeline.SubmitRenderRequest, which doesn't trigger
+		/// the companions. Returns the reflection, or null when the camera sees no reflecting water.
 		/// </summary>
 		public RenderTexture RenderFor(Camera camera)
 		{
@@ -212,7 +207,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			reflection.farClipPlane = camera.farClipPlane;
 			reflection.ResetProjectionMatrix();
 
-			// The near plane on the water, so nothing under it shows (Unity's camera space looks along -z)
+			// Oblique near plane on the water, so nothing below it is rendered
 			var worldToCamera = reflection.worldToCameraMatrix;
 			var point = worldToCamera.MultiplyPoint(new Vector3(eye.x, height + clipOffset, eye.z));
 			var normal = worldToCamera.MultiplyVector(Vector3.up).normalized;
@@ -220,7 +215,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return true;
 		}
 
-		// A camera with a reflection shows it on water in its plane; everything else, the companions included, shows the probes
+		// Cameras without a reflection, including the companions, fall back to the probes
 		void OnBeginCameraRendering(ScriptableRenderContext context, Camera camera)
 		{
 			var target = (companions != null && !SourceViewCompanions.IsCompanion(camera)) ? companions.TargetOf(camera) : null;

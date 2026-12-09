@@ -4,18 +4,15 @@ using UnityEngine.Experimental.Rendering;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// The reflection probes a Source level has at its env_cubemap entities, handed to the Source shaders
-	/// (ChiselSourceProbes.hlsl in the VPK tools): the probes' baked cubemaps packed into one cubemap array, and a volume
-	/// whose cells each hold the index of the probe nearest to them.
+	/// The reflection probes at a Source level's env_cubemap entities, for the Source shaders (ChiselSourceProbes.hlsl):
+	/// the baked cubemaps packed into one cubemap array, and a volume whose cells hold the index of the nearest probe.
 	/// <para>
-	/// Source gives a surface the env_cubemap nearest to it - vbsp per brush side, the engine per model. Chisel's world
-	/// renderers each span the whole map, and URP takes at most 64 visible probes where a map can have hundreds, so the
-	/// shaders look the nearest probe up per pixel instead. The probes stay ordinary ReflectionProbe components, baked by
-	/// Unity with the scene's lighting, which Unity's own shaders use as usual; the array is packed again whenever Unity
-	/// has baked them.
+	/// Source gives each surface its nearest env_cubemap. Chisel's renderers span the whole map and URP blends at most
+	/// 64 visible probes, so the shaders look up the nearest probe per pixel instead. The probes stay ordinary
+	/// ReflectionProbe components; the array is packed again after every bake.
 	/// </para>
 	/// <para>
-	/// The shader data is global, so of several of these the one enabled last is the one in use.
+	/// The shader data is global: with several of these, the one enabled last is used.
 	/// </para>
 	/// </summary>
 	[ExecuteAlways, DisallowMultipleComponent]
@@ -67,8 +64,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 #endif
 			if (s_Current == this)
 			{
-				// Without probes the shaders reflect Unity's own reflection, the sky; the black array only keeps a
-				// texture of the right kind bound once the packed one is released
+				// Unavailable: the shaders fall back to Unity's reflection. The black array keeps a valid texture bound.
 				s_Current = null;
 				SetShaderData(BlackProbes(), null, Vector3.zero, 1, new Vector4(1, 1, 0, 0), null, available: false);
 			}
@@ -76,9 +72,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Packs the probes' textures and hands them to the shaders. It runs when the component is enabled and, in the editor,
-		/// after every bake. Probes whose textures can't be packed together - not baked yet, or of another size or format -
-		/// leave the shaders reflecting black.
+		/// Packs the probes' textures and hands them to the shaders. Runs when enabled and, in the editor, after every bake.
+		/// When the textures can't be packed together (not baked, or different sizes or formats) the shaders reflect black.
 		/// </summary>
 		public void Apply()
 		{
@@ -92,7 +87,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				return;
 			}
 
-			// Not baked yet is a state of its own, until Unity bakes the scene's lighting
+			// Not baked yet
 			if (System.Array.TrueForAll(probes, probe => probe == null || probe.texture == null))
 			{
 				Suspend();
@@ -113,7 +108,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				}
 			}
 
-			// Unity makes no texture past 2 GB: the probes then stay unpacked, and the shaders reflect nothing
+			// Unity textures can't exceed 2 GB
 			var bytes = PackedBytes(first.width, first.graphicsFormat, first.mipmapCount, probes.Length);
 			if (bytes > kMaxPackedBytes)
 			{
@@ -123,8 +118,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				return;
 			}
 
-			// It runs in Unity's own callbacks (a bake's completion, the lighting data changing): whatever goes wrong here
-			// costs the shaders their reflections, and never whoever baked
+			// Called from Unity's bake callbacks, so exceptions must not escape
 			try
 			{
 				packed = new CubemapArray(first.width, probes.Length, first.graphicsFormat, TextureCreationFlags.MipChain, first.mipmapCount)
@@ -140,7 +134,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				{
 					for (int face = 0; face < 6; face++)
 						Graphics.CopyTexture(probes[i].texture, face, packed, i * 6 + face);
-					// Each probe's own decode scale, which carries its intensity, relative to the one shared by all
+					// Each probe's intensity, relative to the shared decode values
 					intensities[i] = (decode.x != 0) ? probes[i].textureHDRDecodeValues.x / decode.x : 1;
 				}
 				SetShaderData(packed, index, volumeMin, cellSize, decode, intensities, available: true);
@@ -154,10 +148,10 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			}
 		}
 
-		/// <summary>The most bytes a texture can have in Unity: "only support up to 2GB sizes".</summary>
+		/// <summary>The most bytes a texture can have in Unity.</summary>
 		public const long kMaxPackedBytes = int.MaxValue;
 
-		/// <summary>The bytes the probes take packed into one cubemap array: every face of every level of every probe.</summary>
+		/// <summary>The size of the probes packed into one cubemap array.</summary>
 		public static long PackedBytes(int width, GraphicsFormat format, int mipmapCount, int probeCount)
 		{
 			long bytes = 0;
@@ -166,7 +160,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return bytes * 6 * probeCount;
 		}
 
-		/// <summary>Hands the shaders black reflections, as while the probes themselves are being baked.</summary>
+		/// <summary>Hands the shaders black reflections, e.g. while the probes are being baked.</summary>
 		public void Suspend()
 		{
 			SetShaderData(BlackProbes(), null, Vector3.zero, 1, new Vector4(1, 1, 0, 0), null, available: true);

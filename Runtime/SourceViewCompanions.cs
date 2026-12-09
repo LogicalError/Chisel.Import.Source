@@ -7,18 +7,14 @@ using UnityEngine.Rendering.Universal;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// A second view drawn for every camera that shows the level, before that camera draws, into a texture the size of its view:
-	/// Source draws its 3D skybox that way, and its water's planar reflection. URP can't render a camera from inside another's
-	/// rendering ("Recursive rendering is not supported in SRP"), and can't stack cameras while the level renders deferred
-	/// (UniversalRenderer: no overlay cameras with deferred lighting), nor in the Scene view. So every such camera gets a hidden
-	/// companion camera:
+	/// A second view rendered into a texture before each camera that shows the level, used for the 3D skybox and the
+	/// water reflection. URP can't render recursively, and can't stack cameras with deferred rendering or in the Scene
+	/// view, so each camera gets a hidden companion camera:
 	/// <list type="bullet">
-	/// <item>A game camera's companion is an ordinary enabled camera with a lower depth, which URP renders first in the same
-	/// frame. It is posed when the frame begins (<see cref="RenderPipelineManager.beginContextRendering"/>), before any camera
-	/// renders; a camera seen for the first time gets its companion from the next frame on. This needs a PLAYER LOOP: in the
-	/// editor with nothing playing there isn't one, a Game view repaint draws only the cameras that target the screen, and a
-	/// companion draws into a texture - so in edit mode it renders on request from EditorApplication.update instead.</item>
-	/// <item>A Scene view's companion renders on request just before the Scene view does (SceneView.beforeSceneGui).</item>
+	/// <item>In play mode, a game camera's companion is an enabled camera with a lower depth, posed in
+	/// <see cref="RenderPipelineManager.beginContextRendering"/>. A new camera gets its companion from the next frame.</item>
+	/// <item>In edit mode, game camera companions are rendered on request from EditorApplication.update.</item>
+	/// <item>A Scene view's companion is rendered on request in SceneView.beforeSceneGui.</item>
 	/// </list>
 	/// </summary>
 	public sealed class SourceViewCompanions : IDisposable
@@ -30,17 +26,15 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		{
 			public Camera companion;
 			public RenderTexture target;
-			// Where the camera was when this was last rendered, and when. A companion is expensive - it draws the
-			// level a second time - so in edit mode it is redrawn when the view it stands in for has actually moved,
-			// and otherwise only at a slow idle rate, which is what picks up an edit to the level itself.
+			// The camera's pose and time of the last render. In edit mode a companion is only redrawn when its camera
+			// moved, or at the idle rate.
 			public Matrix4x4 renderedFor = Matrix4x4.zero;
 			public double renderedAt;
 		}
 
 		/// <summary>
-		/// Something renders the companions by itself: the player loop, which draws every enabled camera each frame in
-		/// depth order. In the editor with nothing playing there is no player loop, and a Game view REPAINT is not one -
-		/// it draws the cameras that target the screen, which a companion never does.
+		/// The player loop renders the enabled companions. Outside play mode it doesn't run, and a Game view repaint
+		/// only draws cameras that target the screen.
 		/// </summary>
 		static bool PlayerLoopRenders
 		{
@@ -51,19 +45,17 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 #endif
 		}
 
-		// How long an unmoved view may go without being redrawn in edit mode. Short enough that an edit to the level
-		// shows up as a matter of course, long enough that an idle editor is not drawing the level twice per tick.
+		// How often an unmoved view is redrawn in edit mode, to pick up edits to the level
 		const double kIdleRedrawSeconds = 0.25;
 
 		readonly string name;
 		readonly PoseCompanion pose;
 		readonly bool shadows;
 		readonly Dictionary<Camera, View> views = new();
-		// An update already under way when this was disposed still calls it once (a scene opened from an update)
+		// An update in progress can still call this once after Dispose
 		bool disposed;
 
-		// Every companion camera, of every kind of view: a companion never gets one of its own (the sky view has no reflection,
-		// the reflection no sky view of its own)
+		// Every companion camera of every kind, so companions never get companions of their own
 		static readonly HashSet<Camera> companions = new();
 
 		/// <param name="name">What the companions and their textures are called</param>
@@ -101,9 +93,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The camera is one of THESE views' companions, rather than another kind's. A sky view and a water reflection
-		/// are both companions, and only the sky view's is drawn with the 3D skybox's own fog, so the two have to be
-		/// told apart (<see cref="SourceSkyCamera.TryGetSkyFog"/>).
+		/// The camera is a companion of these views, not of another kind
+		/// (<see cref="SourceSkyCamera.TryGetSkyFog"/> uses this to tell sky views from water reflections).
 		/// </summary>
 		public bool IsOwnCompanion(Camera camera)
 		{
@@ -125,8 +116,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return view.target;
 		}
 
-		// A camera the level is drawn for: the game's cameras and the Scene views. Not previews, reflection probes being baked,
-		// cameras rendering into textures of their own, nor the companions themselves.
+		// Game cameras that render to the screen, and Scene views
 		bool Serves(Camera camera)
 		{
 			if (camera == null || companions.Contains(camera))
@@ -143,7 +133,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			BeginFrame(cameras);
 		}
 
-		/// <summary>Poses the companions of the game cameras a frame is about to render, and forgets the cameras destroyed since</summary>
+		/// <summary>Poses the companions of the frame's game cameras, and forgets destroyed cameras</summary>
 		internal void BeginFrame(List<Camera> cameras)
 		{
 			foreach (var camera in cameras)
@@ -152,7 +142,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 					continue;
 				var view = ViewOf(camera);
 				if (!PlayerLoopRenders)
-					continue;   // OnEditorUpdate renders this one on request; leave its camera alone
+					continue;   // OnEditorUpdate renders it
 				view.companion.targetTexture = view.target;
 				view.companion.enabled = pose(camera, view.companion);
 			}
@@ -160,9 +150,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Renders the camera's companion now. For a Scene view, and for a camera that renders on request
-		/// (RenderPipeline.SubmitRenderRequest): URP begins no frame for those, so nothing else poses their companions.
-		/// Returns what the companion rendered, or null when the camera isn't one it serves or the pose leaves it out.
+		/// Renders the camera's companion now, for Scene views and cameras rendered with
+		/// RenderPipeline.SubmitRenderRequest. Returns the rendered texture, or null when nothing was rendered.
 		/// </summary>
 		public RenderTexture RenderNow(Camera camera)
 		{
@@ -184,9 +173,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 #if UNITY_EDITOR
 		/// <summary>
-		/// Renders the game cameras' companions in edit mode, where no player loop does. It has to happen here rather
-		/// than in <see cref="OnBeginContextRendering"/> because that is already inside RenderPipeline.Render, and a
-		/// render request there would nest one render inside another - which is the thing companions exist to avoid.
+		/// Renders the game cameras' companions in edit mode. Not in <see cref="OnBeginContextRendering"/>, which is
+		/// already inside RenderPipeline.Render.
 		/// </summary>
 		void OnEditorUpdate()
 		{
@@ -226,9 +214,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				data.renderShadows = shadows;
 				data.antialiasing = AntialiasingMode.None;
 				data.requiresColorOption = CameraOverrideOption.Off;
-				// A companion draws a scene, and a scene is fogged by how far away things are (SourceFogFeature), so
-				// it needs its own depth texture. Without it the fog pass skips the view, and an unfogged sky view
-				// composited into a fogged level reads sharp wherever a sky face shows it.
+				// SourceFogFeature needs depth
 				data.requiresDepthOption = CameraOverrideOption.On;
 				view = new View { companion = companion };
 				views.Add(camera, view);
@@ -248,7 +234,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				view.target.Create();
 			}
 
-			// What the view shares with its camera; the pose sets where it looks from
+			// Settings copied from the camera; the pose sets position and rotation
 			var companionCamera = view.companion;
 			companionCamera.depth = camera.depth - 1;
 			companionCamera.clearFlags = CameraClearFlags.Skybox;
@@ -293,8 +279,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		{
 			if (view.target == null)
 				return;
-			// A camera may not render into a texture that is released: a game camera's companion does, from the frame it was posed
-			// for on
+			// A camera must not render into a released texture
 			if (view.companion != null && view.companion.targetTexture == view.target)
 				view.companion.targetTexture = null;
 			view.target.Release();

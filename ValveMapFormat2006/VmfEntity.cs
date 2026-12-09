@@ -35,14 +35,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         public int Id = -1;
 
         /// <summary>
-        /// True when this was inside a Hammer `hidden` block. Those are hidden in the editor AND
-        /// skipped by the map compiler, so they are imported but left inactive.
+        /// True when this was inside a Hammer `hidden` block. vbsp skips those, so they are imported
+        /// inactive.
         /// </summary>
         public bool IsHidden;
 
         /// <summary>
-        /// The class name of the entity. Empty, never null, for an entity block that declares no
-        /// `classname` - the converters switch and string-compare on this on every entity.
+        /// The class name of the entity. Empty, never null, when the entity has no `classname`.
         /// </summary>
         public string ClassName = "";
 
@@ -52,17 +51,14 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         public List<VmfSolid> Solids = new List<VmfSolid>();
 
         /// <summary>
-        /// The properties in the entity whenever parsable. Keys match regardless of case, as they do in
-        /// Source: vbsp's ValueForKey and the game's KeyValue both compare them case-insensitively, and
-        /// Hammer does not always write a key in the same case ("BasisOrigin" and "basisorigin" both
-        /// occur). A key written twice keeps its last value, as in vbsp.
+        /// The properties in the entity whenever parsable. Keys are case-insensitive, as in Source.
+        /// A key written twice keeps its last value, as in vbsp.
         /// </summary>
         public Dictionary<string, object> Properties = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// The properties as the map writes them, keys matched as in <see cref="Properties"/>. The game reads every key
-        /// from its text, while <see cref="Properties"/> gives a value a type by its shape - which makes a name like "1"
-        /// a number - and leaves out the keys written empty.
+        /// The properties as raw text, including empty ones. <see cref="Properties"/> types values by their
+        /// shape, which turns a name like "1" into a number.
         /// </summary>
         public Dictionary<string, string> PropertyText = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
@@ -73,8 +69,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// The entity's I/O connections, in the order the map lists them. An output is written once for
-        /// every connection it drives, so these cannot live in <see cref="Properties"/>.
+        /// The entity's I/O connections, in map order. Not in <see cref="Properties"/>, since an output
+        /// key can occur more than once.
         /// </summary>
         public List<VmfConnection> Connections = new List<VmfConnection>();
 
@@ -104,8 +100,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// Reads a property the way vbsp's IntForKey and the game's integer keyfields read one, with atoi: the whole
-        /// number the value starts with, and 0 when it starts with none or the key is missing.
+        /// Reads a property as an integer the way Source does, with atoi: 0 when the value doesn't start with a
+        /// number or the key is missing.
         /// </summary>
         public int GetInteger(string name)
         {
@@ -116,8 +112,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             {
                 case int integer:
                     return integer;
-                // The parser only types a value as a float or a vector when it is written in numbers, and atoi stops
-                // at the decimal point or the space.
+                // atoi stops at the decimal point or the first space
                 case float number:
                     return (int)number;
                 case VmfVector3 vector:
@@ -132,8 +127,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// Reads a property the way the game's float keyfields read one, with atof: the number the value starts with, and
-        /// 0 when it starts with none or the key is missing.
+        /// Reads a property as a float the way Source does, with atof: 0 when the value doesn't start with a
+        /// number or the key is missing.
         /// </summary>
         public float GetFloat(string name)
         {
@@ -146,7 +141,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                     return integer;
                 case float number:
                     return number;
-                // atof stops at the space.
+                // atof stops at the first space
                 case VmfVector3 vector:
                     return vector.X;
                 case VmfVector4 vector:
@@ -158,7 +153,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             }
         }
 
-        /// <summary>atof: the number the text starts with, and 0 when it starts with none.</summary>
+        /// <summary>As atof: the number the text starts with, or 0.</summary>
         internal static float ParseLeadingFloat(string text)
         {
             var i = 0;

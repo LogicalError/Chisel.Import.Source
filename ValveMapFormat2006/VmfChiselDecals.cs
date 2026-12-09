@@ -9,17 +9,16 @@ using static Unity.Mathematics.math;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// Makes the Chisel decals that draw the imported Source decals (<see cref="VmfDecal"/>), placed as Source places
-	/// them (<see cref="VmfDecalPlacement"/>) and limited to the faces Source draws them on. They go in a "Decals"
-	/// group under the model of the brushes they draw on.
+	/// Creates Chisel decals for the imported Source decals (<see cref="VmfDecal"/>), placed as Source places them
+	/// (<see cref="VmfDecalPlacement"/>) and limited to the faces Source draws them on. They go in a "Decals" group
+	/// under the model of those faces.
 	/// <list type="bullet">
-	/// <item>info_overlay: one decal, limited to the drawn faces its <c>sides</c> key lists.</item>
-	/// <item>infodecal: one decal per normal among the drawn faces whose plane is within
-	/// <see cref="VmfDecalPlacement.kDecalDistance"/> and that reach the image, limited to those faces.</item>
-	/// <item>info_projecteddecal: like an infodecal at the end of its ray (origin + Distance along its angles),
-	/// which is where the client centres it.</item>
+	/// <item>info_overlay: one decal, limited to the drawn faces in its <c>sides</c> key.</item>
+	/// <item>infodecal: one decal per normal of the nearby drawn faces under the image
+	/// (within <see cref="VmfDecalPlacement.kDecalDistance"/>).</item>
+	/// <item>info_projecteddecal: like an infodecal at origin + Distance along its angles.</item>
 	/// </list>
-	/// A named infodecal or projected decal is applied when it is fired, so its decals start inactive.
+	/// Named infodecals and projected decals are applied when fired, so they start inactive.
 	/// </summary>
 	public sealed class VmfChiselDecals
 	{
@@ -48,7 +47,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		readonly VmfBrushIndex brushes;
 		readonly Dictionary<string, DecalMaterial> materials = new();
 		readonly Dictionary<ChiselModelComponent, Transform> groups = new();
-		// the overlays' RenderOrder: decals stack in hierarchy order, so a higher one goes after the lower ones
+		// Overlay RenderOrder per decal; decals stack in hierarchy order
 		readonly Dictionary<Transform, int> renderOrders = new();
 		readonly Dictionary<(int solidId, int sideIndex), Face> overlayFaces = new();
 		List<Face> faces;
@@ -96,9 +95,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Makes the Chisel decals for all of a map's imported decals, as <see cref="Create"/> makes them one by one, but with
-		/// their materials written together first (<see cref="GameResources.PrepareMaterials"/>): one refresh between them,
-		/// where each decal asking for its own would take one. Returns how many it made.
+		/// Makes the Chisel decals for all of a map's decals, importing their materials in one batch first
+		/// (<see cref="GameResources.PrepareMaterials"/>). Returns how many it made.
 		/// </summary>
 		public int CreateAll(IReadOnlyList<VmfDecal> decals)
 		{
@@ -112,9 +110,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The materials <see cref="Create"/> asks for when it makes these decals, as <see cref="GameResources.ImportVMT"/>
-		/// is asked for them: a point decal's always, as it is asked for before its faces are looked for, and an overlay's
-		/// only when the overlay covers a drawn face. One the import would not ask for would be an asset it never made.
+		/// The materials <see cref="Create"/> will import for these decals: always for point decals, and for overlays
+		/// only when they cover a drawn face. Must match what <see cref="Create"/> imports, or unused assets are written.
 		/// </summary>
 		public List<(string entryName, bool isSprite, bool brushFace)> MaterialRequests(IEnumerable<VmfDecal> decals)
 		{
@@ -157,8 +154,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			CreateDecals(data, frame, targets);
 		}
 
-		// Where an overlay is placed and the drawn faces it covers of those its sides key lists; false when its corners
-		// make no frame
+		// The overlay's frame and the drawn faces from its sides key; false when its corners make no frame
 		bool TryGetOverlayTargets(VmfDecal data, out VmfDecalPlacement.Frame frame, out List<Face> targets)
 		{
 			frame = default;
@@ -204,7 +200,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				return;
 			}
 
-			// The faces the engine would put the decal on: plane within reach, and some of it under the image
+			// Faces whose plane is within reach and that are partly under the image
 			EnsureFaces();
 			var reach = length(material.size) * 0.5 + VmfDecalPlacement.kDecalDistance;
 			var queryMin = position - reach;
@@ -243,7 +239,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			}
 		}
 
-		// Whether any of the face lies under the image, by the bounds of both across the image
+		// Whether the face's bounds overlap the image, in the image's plane
 		static bool UnderImage(in VmfDecalPlacement.Frame frame, in Face face)
 		{
 			double2 min = double.PositiveInfinity, max = double.NegativeInfinity;
@@ -323,7 +319,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return true;
 		}
 
-		// One Chisel decal per model the faces are in, reaching all of them
+		// One Chisel decal per model, covering all its target faces
 		void CreateDecals(VmfDecal data, in VmfDecalPlacement.Frame frame, List<Face> targets, int number = 0)
 		{
 			if (targets.Count == 0)
@@ -374,7 +370,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				gameObject.transform.SetParent(group, false);
 				PlaceByRenderOrder(group, gameObject.transform, data.renderOrder);
 				gameObject.transform.SetPositionAndRotation(position, rotation);
-				// A named decal is applied when it is fired, and a hidden one is not in the game at all
+				// Named decals are applied when fired; hidden ones aren't compiled
 				if (!data.gameObject.activeSelf ||
 					(data.type != VmfDecal.DecalType.InfoOverlay && !string.IsNullOrEmpty(data.targetName)))
 					gameObject.SetActive(false);
@@ -387,7 +383,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			}
 		}
 
-		// After every decal of its render order or a lower one, before the higher ones
+		// Sorts the decal after lower or equal render orders, before higher ones
 		void PlaceByRenderOrder(Transform group, Transform decal, int order)
 		{
 			renderOrders[decal] = order;

@@ -6,38 +6,29 @@ using Chisel.Import.Source.VPKTools;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// Chooses which of its model's collision sets (<see cref="ModelCollisionSet"/>) an entity collides with, the way the
-	/// game creates each entity's physics (Source SDK 2013). Where the code of a class is not public, the FGD's
-	/// declaration of the class stands in for it.
+	/// Chooses which of its model's collision sets (<see cref="ModelCollisionSet"/>) an entity uses, following how
+	/// Source creates each entity's physics. Classes are identified by their FGD declarations.
 	/// <list type="number">
-	/// <item>vbsp compiles <c>prop_static</c> into the map, with collision unless its "solid" is 0 (staticprop.cpp), and
-	/// <c>prop_detail</c> into detail props, which have none (detailobjects.cpp).</item>
-	/// <item>A filter is logic, with no collision.</item>
-	/// <item>An NPC - declared <c>@NPCClass</c>, or based on <c>BaseNPC</c> - collides with its movement hull, a box
-	/// rather than its model's collision (CAI_BaseNPC::SetupVPhysicsHull). The hull is not imported.</item>
-	/// <item><c>prop_ragdoll</c> collides with every solid on its bone (CRagdollProp, RagdollCreate).</item>
-	/// <item><c>prop_dynamic_ornament</c> is never solid (COrnamentProp::DetachFromOwner).</item>
-	/// <item>A dynamic prop - <c>prop_dynamic</c>, <c>prop_dynamic_override</c>, or any class based on
-	/// <c>prop_dynamic_base</c> - has no collision when its "solid" is 0. Otherwise, when its model has more than one
-	/// solid and "DisableBoneFollowers" is not set, it collides through bone followers, one per solid on its bone. Those
-	/// stay solid even with spawnflag 256, "Start with collision disabled", which only makes the prop itself non-solid -
-	/// and so leaves a prop without followers with no collision. (CDynamicProp::Spawn, CreateVPhysics and
-	/// CreateBoneFollowers.)</item>
-	/// <item>Everything else collides as a prop: the model's first solid, at the entity (PhysModelCreate), which is how
-	/// CPhysicsProp creates its physics.</item>
+	/// <item><c>prop_static</c> collides unless its "solid" is 0; <c>prop_detail</c> never does.</item>
+	/// <item>Filters and NPCs have none. NPCs collide with a movement hull, which is not imported.</item>
+	/// <item>Ragdolls collide with every solid on its bone.</item>
+	/// <item><c>prop_dynamic_ornament</c> is never solid.</item>
+	/// <item>Dynamic props have none when "solid" is 0. A model with several solids uses bone followers unless
+	/// "DisableBoneFollowers" is set; followers stay solid with spawnflag 256, which only disables the prop itself
+	/// (CDynamicProp::Spawn, CreateBoneFollowers).</item>
+	/// <item>Everything else uses the model's first solid.</item>
 	/// </list>
-	/// Two things the game does are not imported. A prop whose "solid" is 2 collides with a box around its model, measured
-	/// by engine code that is not public, so it keeps its model's own solid instead. And a model can name the bones that
-	/// get followers in its keyvalues, which is not read, so followers are made for every solid.
+	/// Not imported: "solid" 2 (a bounding box) keeps the model's own solid, and followers are made for every solid
+	/// rather than only the bones the model's keyvalues name.
 	/// </summary>
 	public static class VmfModelCollision
 	{
-		// SF_DYNAMICPROP_DISABLE_COLLISION.
+		// SF_DYNAMICPROP_DISABLE_COLLISION
 		const int kDynamicPropDisableCollision = 256;
 
 		static readonly Dictionary<string, int> s_SolidCounts = new(StringComparer.OrdinalIgnoreCase);
 
-		/// <summary>Forgets the solid counts read so far, so the next import reads the game's files again.</summary>
+		/// <summary>Clears the cached solid counts.</summary>
 		public static void ResetCaches()
 		{
 			s_SolidCounts.Clear();
@@ -48,12 +39,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return ChooseSet(gameResources.EntityClasses, entity, () => SolidCount(gameResources, model));
 		}
 
-		/// <param name="modelSolidCount">How many solids the model's .phy holds. Only called when that decides.</param>
+		/// <param name="modelSolidCount">The number of solids in the model's .phy. Only called when needed.</param>
 		public static ModelCollisionSet ChooseSet(FgdEntityClasses classes, VmfEntity entity, Func<int> modelSolidCount)
 		{
 			var className = entity.ClassName;
 
-			// vbsp recognises these with strcmp.
+			// vbsp compares these case-sensitively
 			if (className == "prop_static" || className == "static_prop")
 				return (entity.GetInteger("solid") == 0) ? ModelCollisionSet.None : ModelCollisionSet.Prop;
 			if (className == "prop_detail" || className == "detail_prop")
@@ -81,13 +72,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return ModelCollisionSet.Prop;
 		}
 
-		// The game finds an entity's class whatever its case.
+		// Entity class names are case-insensitive in the game
 		static bool IsClass(string className, string name)
 		{
 			return string.Equals(className, name, StringComparison.OrdinalIgnoreCase);
 		}
 
-		// The number of solids in the model's .phy: vcollide_t.solidCount, which CDynamicProp::CreateBoneFollowers counts.
+		// The number of solids in the model's .phy
 		static int SolidCount(GameResources gameResources, string model)
 		{
 			if (s_SolidCounts.TryGetValue(model, out var count))

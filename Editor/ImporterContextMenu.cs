@@ -41,8 +41,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
         static GameResources gameResources;
 
         /// <summary>
-        /// The exception that stopped the last <see cref="ImportMap"/>, or null when it ran to the end. The map it returns
-        /// then holds only what was imported before the exception.
+        /// The exception that stopped the last <see cref="ImportMap"/>, or null when it completed.
         /// </summary>
         public static Exception LastImportException { get; private set; }
 
@@ -55,18 +54,14 @@ namespace AeternumGames.Chisel.Import.Source.Editor
         }
 
         /// <summary>
-        /// Imports a Valve Map Format (*.vmf) file into the open scene exactly the way the menu does, so a
-        /// map can also be imported - or re-imported - from a script. An earlier import of the same map is
-        /// removed first (RemovePreviousImport), so importing twice replaces rather than accumulates.
+        /// Imports a Valve Map Format (*.vmf) file into the open scene, as the menu does. An earlier import of the
+        /// same map is removed first.
         /// </summary>
-        /// <param name="showErrorDialog">Whether an exception during the import is also shown in a modal dialog. A script
-        /// that imports without anyone watching passes false: the dialog would stop the editor until someone clicks it. The
-        /// exception is logged either way, and kept in <see cref="LastImportException"/>.</param>
-        /// <param name="bakeLighting">Whether the import ends by baking the scene's lighting, which bakes the reflection
-        /// probes with it. The bake can take far longer than the import itself; without it the Source surfaces reflect
-        /// nothing until Generate Lighting is run.</param>
-        /// <returns>The new map root ("Source Map - " and the file name), or null when no path is given. After an exception
-        /// it is the part that was imported before it: check <see cref="LastImportException"/> before saving it.</returns>
+        /// <param name="showErrorDialog">Show exceptions in a modal dialog. Pass false for unattended imports.
+        /// Exceptions are always logged and kept in <see cref="LastImportException"/>.</param>
+        /// <param name="bakeLighting">Bake the reflection probes at the end. This can take much longer than the import.</param>
+        /// <returns>The new map root, or null when no path is given. After an exception it holds only what was
+        /// imported before it; check <see cref="LastImportException"/>.</returns>
         public static GameObject ImportMap(string path, bool showErrorDialog = true, bool bakeLighting = true)
 		{
             LastImportException = null;
@@ -81,7 +76,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
 				gameResources = new();
 				gameResources.InitializePaths(inputPaths);
 			}
-            // The game's files, found once per editor session: what the first import of a session spends before any map
+            // The game's files are only found on the first import of a session
             phases.End("game files");
 
 	    	GameObject go = null;
@@ -91,7 +86,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
             {
                 if (!string.IsNullOrEmpty(path))
                 {
-                    // Before anything is parsed or created: see RemovePreviousImport for why it has to be here.
+                    // Before anything is parsed or created, see RemovePreviousImport
                     EditorUtility.DisplayProgressBar("Chisel: Importing Source Engine Map", "Removing the previous import...", 0.0f);
                     var previousImport = RemovePreviousImport(mapName);
                     if (previousImport != null)
@@ -103,12 +98,12 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     var map = importer.Import(path);
                     phases.End("parse");
 
-                    // Clip models only stop the movers they stop in the game, by layer
+                    // Layers that let clip brushes block only the movers they block in Source
                     var layerChanges = ValveMapFormat2006.VmfCollisionLayers.Ensure();
                     if (layerChanges != null)
                         Debug.Log("Source map import (collision layers): " + layerChanges);
 
-                    // Textures have a tree of their own; any left next to the materials are moved into it
+                    // Moves textures left in the materials folder by older imports into the textures folder
                     var textureChanges = TextureFolders.MoveTexturesOutOfMaterials();
                     if (textureChanges != null)
                         Debug.Log("Source map import (textures): " + textureChanges);
@@ -121,7 +116,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     Material skybox = null;
                     if (!string.IsNullOrEmpty(map.SkyName))
 					{
-						// A sky that cannot be built costs the map its sky, not the whole import
+						// A failed sky import doesn't stop the map import
 						try
 						{
 							skybox = MaterialImporter.ImportSkybox(gameResources, map.SkyName);
@@ -142,12 +137,8 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
                     }
 
-                    // A map without a light_environment has no sky light at all in Source: its interiors are lit by their own lights
-                    // and VRAD's bounce. Skybox ambient has no occlusion, so it would flood every interior instead. Until the map is
-                    // baked, a dim fixed fill stands in for the bounce light. This is a stand-in for VRAD's bounced light, not exposure
-                    // compensation: mixed lights provide realtime direct light before a bake, but without this fill their missing
-                    // indirect contribution leaves the whole map nearly black. Unity reads ambient colors as gamma, so the linear
-                    // values are converted.
+                    // Without a light_environment Source has no sky light, and skybox ambient would light every interior.
+                    // A dim fill stands in for the bounced light until the map is baked. Unity reads ambient colors as gamma.
                     if (!map.Entities.Exists(entity => entity.ClassName == "light_environment"))
                     {
                         const float fill = 0.3f;
@@ -161,9 +152,8 @@ namespace AeternumGames.Chisel.Import.Source.Editor
 					// create chisel model and import all of the brushes.
 					EditorUtility.DisplayProgressBar("Chisel: Importing Source Engine Map", "Preparing Material Searcher...", 0.0f);
                     var worldModel = ChiselModelManager.Instance.CreateNewModel(go.transform);
-                    // The world is what a bake is mostly of
                     ValveMapFormat2006.VmfProbeVolumes.MarkModelInTheBakedLighting(worldModel.gameObject);
-                    // Every material the world's brushes are drawn with, written together: one refresh between them, not one each
+                    // All world materials are written in one batch, with a single asset refresh
                     gameResources.PrepareMaterials(ValveMapFormat2006.VmfWorldConverter.MaterialRequests(gameResources, map), (i, count) =>
                     {
                         if (i % 32 == 0)
@@ -179,7 +169,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     go.SetActive(true);
                     ChiselNodeHierarchyManager.Rebuild();
 #endif
-                    // Every model the entities are imported as, imported together: their materials, then their files
+                    // All entity models are imported in one batch: their materials first, then the models
                     gameResources.PrepareModels(ValveMapFormat2006.VmfEntityConverter.ModelRequests(gameResources, map), (i, count) =>
                     {
                         if (i % 8 == 0)
@@ -189,18 +179,16 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     // begin converting hammer entities to unity objects.
                     ValveMapFormat2006.VmfEntityConverter.Import(gameResources, go.transform, map);
                     phases.End("entities");
-                    // func_instance is a compile-time VMF include, not a runtime entity. Import its world brushes and entities under
-                    // a transformed child; otherwise the content of the instances is lost.
+                    // func_instance includes another VMF at compile time
                     ImportInstances(gameResources, go.transform, path, map,
                         new HashSet<string>(StringComparer.OrdinalIgnoreCase) { Path.GetFullPath(path) }, 0);
                     phases.End("instances");
-                    // A reflection probe at every env_cubemap; they are baked once the level they reflect is built (below)
+                    // Baked below, once the level is built
                     reflectionProbes = ValveMapFormat2006.VmfReflectionProbes.Import(go.transform, map, mapName);
-                    // Expensive water's planar reflection ($reflecttexture), drawn for every camera; it finds the water itself
                     go.AddComponent<ValveMapFormat2006.SourceWaterReflection>();
                     phases.End("reflection probes");
 #if COM_UNITY_RENDER_PIPELINES_UNIVERSAL
-                    // and give the map the exposure, bloom and color correction it has in game.
+                    // Exposure, bloom and color correction
                     ValveMapFormat2006.VmfPostProcessingConverter.Import(gameResources, go.transform, map, Path.GetFileNameWithoutExtension(path));
                     phases.End("post processing");
 #endif
@@ -218,19 +206,16 @@ namespace AeternumGames.Chisel.Import.Source.Editor
             {
                 if (go != null)
                 {
-                    // Nothing in here may leave ImportMap. An exception out of a finally is out of the catch above too, and would undo
-                    // the whole import. What fails here is logged and kept like any other.
+                    // Exceptions must not leave this finally block, the catch above wouldn't handle them
                     var activateStopwatch = System.Diagnostics.Stopwatch.StartNew();
                     try
                     {
-                        // The map is kept inactive for the whole import, so activating it is when Chisel first sees the
-                        // brushes: it registers all of them and runs the initial CSG rebuild in one lump, timed here under a
-                        // progress bar.
+                        // The map is inactive during the import, so Chisel registers all brushes here at once
                         EditorUtility.DisplayProgressBar("Chisel: Importing Source Engine Map", "Activating map...", 0.9f);
                         go.SetActive(true);
                         var activateSeconds = activateStopwatch.Elapsed.TotalSeconds;
 
-                        // Rebuilt now rather than on the next editor update, so it stays inside the progress bar and the timing.
+                        // Rebuild now instead of on the next update, so it's covered by the progress bar and timing
                         EditorUtility.DisplayProgressBar("Chisel: Importing Source Engine Map", "Rebuilding the world...", 0.95f);
                         activateStopwatch.Restart();
                         ChiselNodeHierarchyManager.Rebuild();
@@ -244,9 +229,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     }
                     phases.End("activate and CSG");
 
-                    // What a bake needs: a probe volume, a baking set and lighting settings. The bake itself is
-                    // Generate Lighting, which is the user's to press - it takes minutes and wants the map finished.
-                    // One that cannot be set up costs the map its probe volume, not the import (as the sky does).
+                    // Sets up the probe volume, baking set and lighting settings; the lighting bake itself is left to the user
                     try
                     {
                         var probeVolumeChanges = ValveMapFormat2006.VmfProbeVolumes.Setup(go.transform, mapName);
@@ -260,7 +243,6 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     }
                     phases.End("probe volumes");
 
-                    // A bake that fails costs the map its reflections, not the import (VmfReflectionProbes.Bake)
                     if (reflectionProbes != null && bakeLighting)
                     {
                         EditorUtility.DisplayProgressBar("Chisel: Importing Source Engine Map", "Baking reflection probes...", 0.97f);
@@ -278,9 +260,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
         }
 
         /// <summary>
-        /// How long each part of an import took, said once at its end. The parts that time themselves leave out the
-        /// material and model batches, the sky, the instances and the post processing. A part an exception cut short is
-        /// not in it.
+        /// How long each part of an import took, logged at the end.
         /// </summary>
         sealed class ImportPhases
         {
@@ -298,9 +278,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                 $"Source map import (phases): {mapName} {total.Elapsed.TotalSeconds:0.0}s - " + string.Join(", ", parts);
         }
 
-        // What an import cached of the game's materials and textures is that import's own. Kept in statics it would stay
-        // loaded until the domain reloaded, every import adding to it. The game's files stay found: gameResources itself
-        // is kept, but the archives it read them from are closed, so the game's files are not held open between imports.
+        // Releases what an import cached, and closes the game's archives. The found game paths are kept.
         static void ReleaseImportCaches()
         {
             gameResources?.ReleaseImportedMaterials();
@@ -311,13 +289,12 @@ namespace AeternumGames.Chisel.Import.Source.Editor
         }
 
         /// <summary>
-        /// Removes what an earlier import of the same map left behind, out of every loaded scene.
+        /// Removes an earlier import of the same map from every loaded scene.
         /// </summary>
         /// <remarks>
-        /// This runs before the VMF is parsed and before any object is created, so that two copies are never held at once.
-        /// The assets have to go with the objects: Chisel's generated meshes are DontSave, so nothing reclaims them until
-        /// they are explicitly unloaded, and destroying the hierarchy alone frees almost none of the memory.
-        /// Deliberately not Undo.DestroyObjectImmediate: an undo record keeps the entire copy alive.
+        /// Runs before the new import starts, so two copies are never in memory at once. Unused assets are unloaded
+        /// too, because Chisel's generated meshes are DontSave and aren't freed with the hierarchy. Not undoable,
+        /// since an undo record would keep the old copy alive.
         /// </remarks>
         /// <returns>What was removed, or null when no loaded scene held an earlier import of this map.</returns>
         static string RemovePreviousImport(string mapName)
@@ -329,7 +306,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                 var scene = UnityEngine.SceneManagement.SceneManager.GetSceneAt(sceneIndex);
                 if (!scene.isLoaded)
                     continue;
-                // GetRootGameObjects returns a copy, so destroying while walking it is safe.
+                // GetRootGameObjects returns a copy, so destroying while iterating is safe
                 foreach (var root in scene.GetRootGameObjects())
                 {
                     if (root.name != rootName)
@@ -352,11 +329,11 @@ namespace AeternumGames.Chisel.Import.Source.Editor
         const int kMaxInstanceDepth = 16;
 
         /// <summary>
-        /// Expands Hammer func_instance entities. Each included VMF gets its own Chisel model so its local IDs cannot
-        /// collide with the containing map's IDs, while the instance transform places all of its brushes and entities.
+        /// Expands func_instance entities. Each included VMF gets its own Chisel model, so its IDs can't collide with
+        /// the containing map's.
         /// </summary>
-        /// <param name="mapPath">The map being imported. Every instance is looked for from there, the ones inside
-        /// instances too (<see cref="FindInstanceFile"/>).</param>
+        /// <param name="mapPath">The map being imported. Nested instances are also looked up relative to it
+        /// (<see cref="FindInstanceFile"/>).</param>
         static void ImportInstances(GameResources resources, Transform parent, string mapPath,
                                     ValveMapFormat2006.VmfWorld world, HashSet<string> ancestry, int depth)
         {
@@ -406,7 +383,6 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                         instanceObject.transform, angles, origin, SourceEntity.Brush);
 
                     var includedModel = ChiselModelManager.Instance.CreateNewModel(instanceObject.transform);
-                    // An instance's brushes are world geometry that happens to live in another file
                     ValveMapFormat2006.VmfProbeVolumes.MarkModelInTheBakedLighting(includedModel.gameObject);
                     resources.PrepareMaterials(ValveMapFormat2006.VmfWorldConverter.MaterialRequests(resources, included));
                     ValveMapFormat2006.VmfWorldConverter.Import(resources, includedModel, included);
@@ -414,8 +390,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
                     ValveMapFormat2006.VmfEntityConverter.Import(resources, instanceObject.transform, included);
                     ImportInstances(resources, instanceObject.transform, mapPath, included, ancestry, depth + 1);
 
-                    // The containing map stays inactive during import, but explicitly activating the child makes
-                    // its intended state correct even when an instance is imported under an already-active parent.
+                    // Hidden instances stay inactive
                     instanceObject.SetActive(!instance.IsHidden);
                 }
                 catch (Exception ex)
@@ -431,17 +406,13 @@ namespace AeternumGames.Chisel.Import.Source.Editor
         }
 
         /// <summary>
-        /// The file a func_instance's "file" key names, found where vbsp finds it (CMapFile::DeterminePath, Source SDK 2013
-        /// utils/vbsp/map.cpp): the name takes the extension .vmf in place of whatever extension it has, and is looked for
-        /// after the folder of the map being compiled - joined as text, so a name that starts with a slash only doubles a
-        /// separator - and then after that folder's path up to and including "\maps\". Null when it is in neither: vbsp
-        /// then says so and compiles the map without it.
+        /// Finds the file a func_instance's "file" key names, as vbsp does (CMapFile::DeterminePath, utils/vbsp/map.cpp):
+        /// with its extension replaced by .vmf, first in the map's folder, then in the folder up to and including
+        /// "\maps\". Null when it's in neither.
         /// </summary>
         /// <remarks>
-        /// The ones inside instances are looked for from the map too, not from the instance that names them: vbsp merges an
-        /// instance's entities into the map's and goes on down the same list. Its third place, gameinfo's InstancePath, is a
-        /// folder in the game's own file system, which holds no map sources. Names without an extension, with another one
-        /// ("name.vmff") or starting with a slash ("/instance/name") are all found this way; taken as paths they are not.
+        /// Nested instances are looked up relative to the map, not to the instance that names them. vbsp's third
+        /// location, gameinfo's InstancePath, is in the game's file system, which holds no map sources.
         /// </remarks>
         static string FindInstanceFile(string mapPath, string file)
         {
@@ -465,8 +436,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
             return null;
         }
 
-        // V_SetExtension: an extension after the name's last separator gives way to .vmf. A dot that starts the name is not
-        // one.
+        // As V_SetExtension: replaces the extension after the last separator. A leading dot isn't an extension.
         static string WithVmfExtension(string name)
         {
             var end = name.Length - 1;
@@ -478,7 +448,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
         }
 
         /// <summary>
-        /// Makes the lights of a map that was imported earlier again from its VMF, without importing the rest again.
+        /// Recreates the lights of an imported map from its VMF, without importing the rest again.
         /// </summary>
         [MenuItem("Chisel/Source Importer/Reimport Map Lights...")]
         private static void ReimportMapLights()
@@ -504,7 +474,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
 
 #if COM_UNITY_RENDER_PIPELINES_UNIVERSAL
         /// <summary>
-        /// Gives a map that was imported earlier its post processing, without importing it again.
+        /// Imports the post processing of an already imported map.
         /// </summary>
         [MenuItem("Chisel/Source Importer/Import Map Post Processing...")]
         private static void ImportMapPostProcessing()
@@ -522,7 +492,7 @@ namespace AeternumGames.Chisel.Import.Source.Editor
             var map = new ValveMapFormat2006.VmfImporter().Import(path);
             var mapName = Path.GetFileNameWithoutExtension(path);
 
-            // Under the object the import created for the map, when the open scene holds it.
+            // The map's root object, when the active scene has one
             var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
             Transform mapRoot = null;
             foreach (var root in scene.GetRootGameObjects())

@@ -6,10 +6,8 @@ using Chisel.Import.Source.VPKTools;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// env_lensflare: up to twenty screen-space elements around a light, which the game's client draws (C_Lensflare;
-	/// the keys are in the game's FGD). The public SDK has none of it, so these rules follow the client's parameter
-	/// parser, DrawModel and element draw. The drawing itself is the "Chisel/Import/LensFlare" shader. This builds its
-	/// mesh: one quad per element, carrying the element's parameters in its vertex data.
+	/// env_lensflare: up to twenty screen-space elements around a light, with keys as in the game's FGD. Builds the
+	/// mesh for the "Chisel/Import/LensFlare" shader: one quad per element, with its parameters in the vertex data.
 	/// </summary>
 	public static class VmfLensFlare
 	{
@@ -28,9 +26,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			public ElementType Type;
 			/// <summary>The numbers after the type, in order.</summary>
 			public Vector4     Parameters;
-			/// <summary>DISK's fifth word "1": the disk stands on its point, turned along the line.</summary>
+			/// <summary>DISK's fifth word "1": the disk is rotated along the flare's line.</summary>
 			public bool        Turned;
-			/// <summary>flareNN_intensity: with the light at the centre of the screen, a quarter of its height away, half.</summary>
+			/// <summary>flareNN_intensity: with the light at the screen's centre, a quarter and a half of its height away.</summary>
 			public Vector3     Intensity;
 			/// <summary>flareNN_sizes, at the same three distances.</summary>
 			public Vector3     Sizes;
@@ -40,15 +38,15 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		public const int kMaxElements = 20;
 
 		/// <summary>
-		/// flareNN_params as the client parses it. It splits at spaces into at most five words of at most fifteen characters,
-		/// in a string shorter than 64, and the first word names the type:
+		/// Parses flareNN_params: at most five words of at most fifteen characters, in a string shorter than 64. The
+		/// first word names the type:
 		/// <list type="bullet">
 		/// <item>CLA or DISK: position width height [1]</item>
 		/// <item>DISKH: position width height offset</item>
 		/// <item>BOW: size</item>
 		/// <item>RAY: width height</item>
 		/// </list>
-		/// Anything else, or the wrong number of words, leaves the element out. The numbers are read with atof.
+		/// Anything else, or the wrong number of words, skips the element.
 		/// </summary>
 		public static bool TryParseParameters(string text, out ElementType type, out Vector4 parameters, out bool turned)
 		{
@@ -115,9 +113,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// A vector key the way the game's keyfields read one (UTIL_StringToFloatArray): atof on each word in turn, and 0
-		/// for whatever the text runs out before. "1.0" is (1, 0, 0), and the "CLA 1.0 10 10" some maps wrote into a colour
-		/// is (0, 1, 10).
+		/// Reads a vector key as UTIL_StringToFloatArray does: atof per word, 0 for missing words. "1.0" is (1, 0, 0).
 		/// </summary>
 		public static Vector3 ParseVector(string text)
 		{
@@ -142,7 +138,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return result;
 		}
 
-		/// <summary>The elements the entity draws: flare01..flare20 with a texture and parameters the client takes.</summary>
+		/// <summary>The elements flare01..flare20 that have a texture and valid parameters.</summary>
 		public static List<Element> ReadElements(VmfEntity entity)
 		{
 			var elements = new List<Element>();
@@ -185,8 +181,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The flare's mesh, an asset shared by every flare with the same elements and settings (effects/lens
-		/// flares/&lt;hash&gt;.asset). Its submeshes follow <see cref="TexturesOf"/>.
+		/// The flare's mesh asset, shared by all flares with the same elements and settings. Its submeshes follow
+		/// <see cref="TexturesOf"/>.
 		/// </summary>
 		public static Mesh GetMesh(IList<Element> elements, float attenuation, float proxyRadius, int style, bool sunFlare)
 		{
@@ -205,9 +201,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// One quad per element, a submesh per texture as <see cref="TexturesOf"/> orders them. The vertex data is what the
-		/// LensFlare shader reads (see its Attributes): the quad's corner, the element's type and parameters, its intensity
-		/// and sizes, and the flare's own FlareAttenuation, GlowProxySize (both in meters), FlareStyle and FlareType.
+		/// One quad per element, a submesh per texture in <see cref="TexturesOf"/> order. The vertex data matches the
+		/// LensFlare shader's Attributes.
 		/// </summary>
 		public static Mesh BuildMesh(IList<Element> elements, float attenuation, float proxyRadius, int style, bool sunFlare)
 		{
@@ -221,7 +216,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			var sizes = new List<Vector4>();
 			var flare = new List<Vector4>();
 			var flareData = new Vector4(attenuation, proxyRadius, style, sunFlare ? 1 : 0);
-			// How far short of the far plane a sun flare's sun stands: 32 units (DrawModel)
+			// A sun flare's distance in front of the far plane: 32 units
 			var sunOffset = 32 * SourceEngineUnits.VmfInvMeters;
 
 			foreach (var element in elements)
@@ -239,8 +234,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						   : (element.Type == ElementType.Disk && element.Turned) ? 1 : 0;
 				for (int corner = 0; corner < 4; corner++)
 				{
-					// x: 0 left, 1 right. y: 0 top, 1 bottom, which is the top of the image at the top, as the client
-					// maps it: the importer turns images upside down into Unity's texture space.
+					// x: 0 left, 1 right. y: 0 top, 1 bottom. Imported textures are upside down, so v is flipped.
 					var x = corner & 1;
 					var y = corner >> 1;
 					vertices.Add(new Vector3(x, y, 0));
@@ -266,9 +260,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			for (int i = 0; i < groups.Count; i++)
 				mesh.SetTriangles(groups[i], i, calculateBounds: false);
 
-			// The shader places the quads in screen space, around the light at the object's origin. The bounds are the
-			// proxy sphere's, so the flare is culled with its light, as the client's visibility query would have it. A
-			// sun flare's light is wherever the camera looks toward the sun from, so nothing may cull it.
+			// The shader places the quads in screen space, so the bounds are the proxy sphere's and the flare is culled
+			// with its light. A sun flare must never be culled.
 			mesh.bounds = sunFlare ? new Bounds(Vector3.zero, Vector3.one * 1.0e6f)
 								   : new Bounds(Vector3.zero, Vector3.one * (2 * Mathf.Max(proxyRadius, 0.01f)));
 			return mesh;
