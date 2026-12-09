@@ -1,5 +1,5 @@
-// Source's automatic exposure (game/client/viewpostprocess.cpp) for URP: measure the frame, work out the scale Source
-// would hold it at, and scale it, before URP's post processing - bloom included, as in Source. See SourceExposure.cs.
+// Source's automatic exposure (game/client/viewpostprocess.cpp): measures the frame, finds the scale Source would
+// use, and applies it before URP's post processing. See SourceExposure.cs.
 #pragma kernel KClear
 #pragma kernel KHistogram
 #pragma kernel KExposure
@@ -86,15 +86,15 @@ void KExposure()
     if (total == 0)
         return;
 
-    // GetTargetTonemapScalar: the brightest 2% at 60%, unless the median would stay under 3%; both measured
-    // on gamma-encoded luminance, which _Targets holds converted to linear
+    // GetTargetTonemapScalar: the brightest 2% at 60%, unless the median would stay under 3%.
+    // _Targets holds these converted to linear.
     float current = _Exposure[0];
     float brightest = LuminanceWithFractionAbove(total, 0.02);
     float median    = LuminanceWithFractionAbove(total, 0.5);
     float target    = max(_Targets.x / max(brightest, 1e-6), _Targets.w / max(median, 1e-6));
 
-    // FindLocationOfPercentBrightPixels' sticky bin: while the brightest 2% already land in the target's own bin,
-    // the scale stays where it is
+    // Keep the current scale while the brightest 2% already land in the target's bin
+    // (FindLocationOfPercentBrightPixels)
     float measured = brightest * current;
     if (current > 0 && measured >= _Targets.y && measured <= _Targets.z)
         target = current;

@@ -11,17 +11,17 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         /// <summary>Drawn or solid: part of the world model, typed by its contents</summary>
         World,
         /// <summary>
-        /// Drawn or solid in a brush entity that vbsp compiles as a model of its own (func_brush, func_door...): a model
-        /// per entity, typed by its contents, which never cuts the world
+        /// Drawn or solid in a brush entity (func_brush, func_door...): a model per entity, typed by its contents,
+        /// that doesn't cut the world
         /// </summary>
         Entity,
-        /// <summary>A trigger volume: a convex trigger collider of its own, under its entity</summary>
+        /// <summary>A trigger volume: a convex trigger collider under its entity</summary>
         Trigger,
         /// <summary>Blocks movement without being drawn (clips, invisible brushes, ladders): colliders only</summary>
         Collider,
         /// <summary>Only blocks light: shadows only</summary>
         ShadowCaster,
-        /// <summary>Only the compiler, the AI or an entity uses it (hints, origins, vis and effect volumes): no output</summary>
+        /// <summary>Only used by the compiler, NPCs or an entity (hints, origins, vis and effect volumes): no output</summary>
         Helper,
     }
 
@@ -41,12 +41,10 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
     }
 
     /// <summary>
-    /// What a Hammer brush is made of, as a Chisel contents type, and what it is for. vbsp decides the contents from
-    /// the brush's sides: any side that is glass (a window), a grate, slime or water makes the whole brush that, and a
-    /// brush with several of those gets the first of window, grate, slime, water. Such a brush is named after its type
-    /// ("Glass 247412") and gets that entry of the project's contents list, which is added to the list when it isn't
-    /// there yet. A brush that isn't world geometry (a trigger, a clip, a hint...) goes to a model of its own; see
-    /// <see cref="RoleOf"/>.
+    /// A Hammer brush's Chisel contents type, and its role. As in vbsp, any window, grate, slime or water side makes
+    /// the whole brush that type, in that order of priority. Such a brush is named after its type ("Glass 247412"),
+    /// and the type is added to the project's contents list when missing. Brushes that aren't world geometry go to a
+    /// model of their own (<see cref="RoleOf"/>).
     /// </summary>
     public static class VmfBrushContents
     {
@@ -60,7 +58,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             var index = ChiselContentsList.FindOrAppendInProject(typeName);
             if (index < 0)
                 return (ChiselContentsList.kSolidIndex, ChiselContentsList.kSolidName);
-            // The list's own spelling, so the object reads like the dropdown
+            // The name as spelled in the contents list
             return (index, ChiselContentsList.Instance.NameOf(index));
         }
 
@@ -94,7 +92,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             }
         }
 
-        // Brush entities whose brushes are a volume that something happens in when the player enters it
+        // Brush entities that are trigger volumes without a trigger_ prefix
         static readonly HashSet<string> kTriggerVolumeClasses = new(StringComparer.OrdinalIgnoreCase)
         {
             "fog_volume", "color_correction_volume", "newxog_volume", "func_minefield",
@@ -102,7 +100,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             "func_regenerate", "func_respawnroom",
         };
 
-        // Brush entities whose brushes only tell the engine, the compiler or an effect where something is
+        // Brush entities whose brushes only mark a volume for the engine, the compiler or an effect
         static readonly HashSet<string> kHelperClasses = new(StringComparer.OrdinalIgnoreCase)
         {
             "func_areaportal", "func_areaportalwindow", "func_occluder", "func_viscluster",
@@ -110,9 +108,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             "func_combine_ball_spawner",
         };
 
-        // Brush entities whose brushes vbsp moves into the structural world. Every other brush entity is compiled
-        // separately, so it does not cut structural world faces. In particular, func_detail is detail geometry:
-        // vbsp clips it against the world after the world CSG pass, but it must not carve the world itself.
+        // Brush entities whose brushes vbsp moves into the structural world. Other brush entities, including
+        // func_detail, don't cut the world.
         static readonly HashSet<string> kWorldClasses = new(StringComparer.OrdinalIgnoreCase)
         {
             "func_ladder",
@@ -120,19 +117,17 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
         const SourceSurfaceFlags kNotDrawn = SourceSurfaceFlags.NoDraw | SourceSurfaceFlags.Hint | SourceSurfaceFlags.Skip | SourceSurfaceFlags.Trigger;
 
-        /// <summary>Whether the engine draws a face with this material. A sky face is drawn, as the sky.</summary>
+        /// <summary>Whether a face with this material is drawn. Sky faces count as drawn.</summary>
         public static bool IsDrawn(VMTContents side) => ((side ?? VMTContents.Missing).SurfaceFlags & kNotDrawn) == 0;
 
         /// <summary>
-        /// What a brush is for, and the name its model and the brush itself get when it isn't world geometry.
+        /// A brush's role, and the name of its model when it isn't world geometry.
         /// <paramref name="entityClassName"/> is null or empty for a world brush.
         /// </summary>
         /// <remarks>
-        /// The class of a brush entity decides first, the way the engine gives its brushes a purpose: trigger volumes,
-        /// vis and effect helpers, func_clip_vphysics. Everything else goes by what vbsp makes of the sides: a brush with
-        /// a drawn face, or solid contents, is geometry - of the world, or of its entity's own model when vbsp compiles
-        /// the entity on its own; otherwise clip contents make a clip, see-through contents an invisible collider,
-        /// nonsolid contents a light blocker, and whatever is left (hints, skips, block-LOS) produces nothing.
+        /// The brush entity's class decides first (triggers, helpers, func_clip_vphysics). Otherwise the side
+        /// contents decide: drawn or solid brushes are geometry; then clips, invisible colliders, light blockers, and
+        /// finally helpers that produce nothing.
         /// </remarks>
         public static (VmfBrushRole role, string name) RoleOf(string entityClassName, IReadOnlyList<string> sideMaterials, Func<string, VMTContents> contentsOf)
         {
@@ -148,7 +143,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             }
             var contents = VMTContents.BrushContentsOf(sides);
 
-            // vbsp takes the origin brush out of any entity, and uses it for the entity's origin
+            // vbsp uses origin brushes for the entity's origin
             if (!anyDrawn && (contents & SourceContents.Origin) != 0)
                 return (VmfBrushRole.Helper, "Origin");
 
@@ -203,11 +198,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         const int kRenderNone = 10;
 
         /// <summary>
-        /// Whether a brush entity's model is drawn, collides and is there at all when the map starts, as the game spawns
-        /// the entity (Source SDK 2013): func_illusionary is never solid (CFuncIllusionary::Spawn); func_brush is not
-        /// solid with "Solidity" Never, and "StartDisabled" hides it and makes it non-solid unless "Solidity" is Always
-        /// (CFuncBrush::Spawn, TurnOff); func_wall_toggle's spawnflag 1 hides it and makes it non-solid
-        /// (CFuncWallToggle::TurnOff); render mode 10 draws nothing. An entity hidden in Hammer isn't compiled at all.
+        /// Whether a brush entity's model renders, collides and is active at map start, as Source spawns it
+        /// (CFuncIllusionary::Spawn, CFuncBrush::Spawn, CFuncWallToggle::TurnOff). Render mode 10 draws nothing, and
+        /// entities hidden in Hammer aren't compiled.
         /// </summary>
         public static (bool render, bool collide, bool active) EntityState(VmfEntity entity)
         {
@@ -216,8 +209,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             var active  = !entity.IsHidden;
 			var className = entity.ClassName ?? string.Empty;
 			if (className.Equals("func_water_analog", StringComparison.OrdinalIgnoreCase))
-				// This entity is a moving water volume. Its brush bounds drive the water surface,
-				// but the volume is not a solid collision hull.
+				// A moving water volume, not solid
 				collide = false;
 			else if (className.Equals("func_illusionary", StringComparison.OrdinalIgnoreCase))
 				collide = false;
@@ -240,8 +232,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// Whether a brush entity's model casts and receives shadows: not with "disableshadows" or
-        /// "disablereceiveshadows" (the FGDs' Shadow and RenderFields keys)
+        /// Whether a brush entity's model casts and receives shadows ("disableshadows", "disablereceiveshadows")
         /// </summary>
         public static (bool cast, bool receive) EntityShadows(VmfEntity entity)
         {
@@ -268,7 +259,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             if ((surface & (SourceSurfaceFlags.Hint | SourceSurfaceFlags.Skip | SourceSurfaceFlags.Trigger)) != 0)
                 return VmfFaceKind.Hidden;
 
-            // A face that isn't drawn, on a world brush: it keeps what the material does besides being seen
+            // An undrawn face on a world brush keeps the material's other effects
             var contents = side.Contents;
             if ((contents & (SourceContents.Origin | SourceContents.BlockLOS)) != 0)
                 return VmfFaceKind.Hidden;

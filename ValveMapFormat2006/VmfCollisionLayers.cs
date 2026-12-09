@@ -7,19 +7,17 @@ using UnityEngine;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
     /// <summary>
-    /// The Unity layers that stand in for Source's contents and trace masks (bspflags.h), so that a clip brush only
-    /// blocks what it blocks in the game:
+    /// Unity layers that stand in for Source's contents and trace masks (bspflags.h), so a clip brush only blocks
+    /// what it blocks in Source:
     /// <list type="bullet">
-    /// <item>Player, NPC and PhysicsProp are the movers. Game code puts its player and NPCs on the first two; the
-    /// importer puts NPCs, physics props and func_physbox on theirs.</item>
-    /// <item>Clip (toolsclip: PLAYERCLIP|MONSTERCLIP) blocks players and NPCs, PlayerClip only players (MASK_PLAYERSOLID),
-    /// NpcClip only NPCs (MASK_NPCSOLID). Physics props pass through all three: their physics collides with
-    /// MASK_SOLID, which has no clip bits (CCollisionEvent::ShouldCollide, CBaseEntity::PhysicsSolidMaskForEntity).</item>
-    /// <item>PhysicsClip (func_clip_vphysics) only blocks physics objects: it is FSOLID_NOT_SOLID to traces and movement,
-    /// and its physics object only collides with moveable vphysics objects (CFuncVPhysicsClip::EntityPassesFilter).</item>
+    /// <item>Player, NPC and PhysicsProp are the movers. The importer puts NPCs, physics props and func_physbox on
+    /// theirs.</item>
+    /// <item>Clip blocks players and NPCs, PlayerClip only players, NpcClip only NPCs. Physics props pass through all
+    /// three (MASK_SOLID has no clip bits).</item>
+    /// <item>PhysicsClip (func_clip_vphysics) only blocks physics objects.</item>
     /// </list>
-    /// A clip layer collides with nothing else, the default layer included. Bullets and line of sight pass clips in
-    /// Source too (MASK_SHOT, MASK_OPAQUE), so raycasts that stand in for them need a mask without the clip layers.
+    /// Clip layers collide with nothing else, including the default layer. Raycasts for bullets and line of sight
+    /// should exclude the clip layers, as MASK_SHOT and MASK_OPAQUE do.
     /// </summary>
     public static class VmfCollisionLayers
     {
@@ -31,7 +29,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         public const string NpcClip     = "NpcClip";
         public const string PhysicsClip = "PhysicsClip";
 
-        // The first layer a project may name itself
+        // The first user layer
         const int kFirstUserLayer = 8;
 
         static readonly string[] kAll = { Player, Npc, PhysicsProp, Clip, PlayerClip, NpcClip, PhysicsClip };
@@ -45,7 +43,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             [PhysicsClip] = new[] { PhysicsProp },
         };
 
-        /// <summary>The layer of each clip model, by the name the importer gives it (<see cref="VmfBrushContents.RoleOf"/>)</summary>
+        /// <summary>The layer of each clip model, by model name (<see cref="VmfBrushContents.RoleOf"/>)</summary>
         public static readonly IReadOnlyDictionary<string, string> ClipLayersByModelName = new Dictionary<string, string>
         {
             ["Clip"]         = Clip,
@@ -54,14 +52,14 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             ["Physics Clip"] = PhysicsClip,
         };
 
-        // Classes the game moves with vphysics that don't derive from BasePropPhysics in the FGDs
+        // vphysics classes that don't derive from BasePropPhysics in the FGDs
         static readonly HashSet<string> kPhysicsClasses = new(StringComparer.OrdinalIgnoreCase)
         {
             "prop_ragdoll", "prop_ragdoll_attached", "physics_prop_ragdoll", "physics_prop", "prop_physics_respawnable",
             "func_physbox", "func_physbox_multiplayer",
         };
 
-        /// <summary>Whether two layers collide by these rules; null when neither is a clip layer, which they leave alone</summary>
+        /// <summary>Whether two layers collide; null when neither is a clip layer</summary>
         public static bool? Collides(string a, string b)
         {
             if (a != null && ClipBlocks.TryGetValue(a, out var blockedByA))
@@ -72,9 +70,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// The mover layer of an entity class: NPC for an NPC (declared @NPCClass or based on BaseNPC, as
-        /// <see cref="VmfModelCollision"/> tells them apart), PhysicsProp for what the game moves with vphysics, or null.
-        /// <paramref name="classes"/> may be null, and then only the class names above are known.
+        /// The mover layer of an entity class: NPC, PhysicsProp, or null. Without <paramref name="classes"/> only
+        /// the built-in physics class names are recognized.
         /// </summary>
         public static string MoverLayerOf(FgdEntityClasses classes, string className)
         {
@@ -87,7 +84,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             return null;
         }
 
-        /// <summary>Puts an imported entity and everything under it on its class's mover layer, when it has one</summary>
+        /// <summary>Puts an imported entity and its children on its class's mover layer, if any</summary>
         public static void PlaceOnMoverLayer(GameObject instance, FgdEntityClasses classes, string className)
         {
             var name = MoverLayerOf(classes, className);
@@ -106,9 +103,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// Names the layers the project doesn't have yet, in its first free user layers, and sets how the clip layers
-        /// collide. Layers the project already has keep their index, and pairs without a clip layer are left as they are.
-        /// Returns what it changed, or null when everything was in place already.
+        /// Adds the missing layers in the first free user layers, and sets the clip layers' collisions. Existing
+        /// layers keep their index. Returns what changed, or null when nothing did.
         /// </summary>
         public static string Ensure()
         {

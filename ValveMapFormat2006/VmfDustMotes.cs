@@ -6,15 +6,13 @@ using Chisel.Import.Source.VPKTools;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// func_dustmotes and func_dustcloud: particles that appear at random inside the entity's brushes, drift, and fade in and
-	/// out, as the SDK's client spawns and draws them (C_Func_Dust in c_func_dust.cpp) from the keys its server reads
-	/// (CFunc_Dust in func_dust.cpp). A Unity ParticleSystem runs them, and the "Chisel/Import/DustMotes" shader does what the
-	/// client does per camera as it draws them: the alpha over a particle's life, the fade out to DistMax, and for
-	/// func_dustmotes a size that grows with the distance, so a mote stays as large on screen.
+	/// func_dustmotes and func_dustcloud: particles that spawn at random inside the entity's brushes, drift, and fade in
+	/// and out (C_Func_Dust in c_func_dust.cpp, CFunc_Dust in func_dust.cpp). A Unity ParticleSystem runs them; the
+	/// "Chisel/Import/DustMotes" shader handles the per-camera parts: alpha over lifetime, the fade out to DistMax, and
+	/// for func_dustmotes a constant on-screen size.
 	/// </summary>
 	/// <remarks>
-	/// The client eases a particle's horizontal speed toward env_wind's wind. env_wind isn't imported, so there is no wind,
-	/// and the particles only rise or fall.
+	/// env_wind isn't imported, so the particles only rise or fall.
 	/// </remarks>
 	public static class VmfDustMotes
 	{
@@ -22,17 +20,17 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		public enum DustFlags
 		{
 			None       = 0,
-			On         = 1,  // DUSTFLAGS_ON: spawning, unless StartDisabled
-			ScaleMotes = 2,  // DUSTFLAGS_SCALEMOTES: func_dustmotes, sized on screen
-			Frozen     = 4   // DUSTFLAGS_FROZEN: SpawnRate particles at once, which never move or fade
+			On         = 1,  // DUSTFLAGS_ON
+			ScaleMotes = 2,  // DUSTFLAGS_SCALEMOTES: func_dustmotes, constant on-screen size
+			Frozen     = 4   // DUSTFLAGS_FROZEN: SpawnRate particles at once that never move or fade
 		}
 
-		/// <summary>The entity's keys as the client receives them</summary>
+		/// <summary>The entity's networked keys</summary>
 		public struct Settings
 		{
 			/// <summary>Color, with Alpha as its alpha</summary>
 			public Color32   Color;
-			/// <summary>Particles a second, or all there are when frozen</summary>
+			/// <summary>Particles per second, or the total count when frozen</summary>
 			public int       SpawnRate;
 			public float     SizeMin;
 			public float     SizeMax;
@@ -47,23 +45,22 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			public bool ScaleMotes => (Flags & DustFlags.ScaleMotes) != 0;
 		}
 
-		/// <summary>A side of a brush: inside is where dot(Normal, x) &lt;= Distance, in Source's coordinates</summary>
+		/// <summary>A brush side in Source coordinates; inside is dot(Normal, x) &lt;= Distance</summary>
 		public struct HalfSpace
 		{
 			public Vector3 Normal;
 			public float   Distance;
 		}
 
-		/// <summary>How fast the client eases a particle's horizontal speed toward the wind, in units per second squared (DUST_ACCEL)</summary>
+		/// <summary>DUST_ACCEL: horizontal deceleration in units per second squared</summary>
 		public const float kDustAccel = 50;
 
-		/// <summary>How many random points a spawn attempt of the client tries before it gives the particle up</summary>
+		/// <summary>Random points tried per spawn attempt</summary>
 		public const int kSpawnTests = 10;
 
 		/// <summary>
-		/// The keys as the server reads them (CFunc_Dust's datadesc and KeyValue) and sends them: its network table carries
-		/// SpawnRate and SpeedMax in 12 bits, DistMax in 16 and the lifetimes in 4, so a LifetimeMax of 20 reaches the client
-		/// as 4.
+		/// Reads the keys as CFunc_Dust does, truncated to their network bit widths (SpawnRate and SpeedMax 12 bits,
+		/// DistMax 16, lifetimes 4), so a LifetimeMax of 20 becomes 4.
 		/// </summary>
 		public static Settings Read(VmfEntity entity)
 		{
@@ -75,7 +72,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			if (string.Equals(entity.ClassName, "func_dustmotes", StringComparison.OrdinalIgnoreCase))
 				flags |= DustFlags.ScaleMotes;
 
-			// A color32 keyfield is read with sscanf("%d %d %d %d"), and Spawn puts Alpha in place of the fourth
+			// Color is read with sscanf("%d %d %d %d"); Spawn replaces the fourth with Alpha
 			var color = ScanIntegers(entity.GetText("Color"), 3);
 			return new Settings
 			{
@@ -94,7 +91,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 		static bool StartsWithOne(string text) => !string.IsNullOrEmpty(text) && text[0] == '1';
 
-		/// <summary>sscanf with "%d %d ...": whole numbers until one fails to read, and 0 for those after it</summary>
+		/// <summary>Like sscanf with "%d %d ...": integers until one fails to parse, 0 for the rest</summary>
 		public static int[] ScanIntegers(string text, int count)
 		{
 			var values = new int[count];
@@ -160,8 +157,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The bounds of the brushes' corners, which is what the brush model's bounds are: every point where three sides meet
-		/// that is inside the brush. Returns false when there is no volume.
+		/// The bounds of the brushes' corners (the brush model's bounds). Returns false when there is no volume.
 		/// </summary>
 		public static bool Bounds(IReadOnlyList<HalfSpace[]> brushes, out Vector3 min, out Vector3 max)
 		{
@@ -179,7 +175,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 					var inside = true;
 					foreach (var side in brush)
 					{
-						// Corners are computed, so they are inside to within their rounding
+						// Tolerance for rounding in the computed corners
 						if (Vector3.Dot(side.Normal, corner) - side.Distance > 0.01f)
 						{
 							inside = false;
@@ -210,8 +206,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The client's spawn attempt (AttemptSpawnNewParticle): up to ten random points in the bounds, the first one inside a
-		/// brush. False when all ten miss, and the client makes no particle.
+		/// A spawn attempt as in AttemptSpawnNewParticle: the first of up to <see cref="kSpawnTests"/> random points in the
+		/// bounds that is inside a brush. False when all miss.
 		/// </summary>
 		public static bool AttemptSpawn(IReadOnlyList<HalfSpace[]> brushes, Vector3 min, Vector3 max, System.Random random, out Vector3 point)
 		{
@@ -228,12 +224,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Where the particles appear, in Source's coordinates, drawn up front with a fixed seed: the ParticleSystem emits from
-		/// these points. A frozen entity makes its particles once, SpawnRate attempts, and these are exactly them. Otherwise
-		/// they are a pool the particles pick from at random, and <paramref name="spawnChance"/> is how often an attempt found
-		/// a point, which scales the rate. Each pool point is also moved on by the horizontal push a particle starts with: a
-		/// speed of up to SpeedMax along each axis, which the client eases to a stop at DUST_ACCEL (there is no wind), within a
-		/// third of a second at most, while the particle has hardly faded in.
+		/// Precomputed spawn points in Source coordinates, from a fixed seed. Frozen: exactly the SpawnRate attempts.
+		/// Otherwise a pool to pick from at random, each point offset by the distance its initial horizontal speed carries
+		/// it before DUST_ACCEL stops it. <paramref name="spawnChance"/> is the fraction of attempts that found a point.
 		/// </summary>
 		public static List<Vector3> SpawnPoints(IReadOnlyList<HalfSpace[]> brushes, Vector3 min, Vector3 max, Settings settings, int seed,
 												out float spawnChance)
@@ -251,7 +244,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				return points;
 			}
 
-			// Enough that two living particles hardly ever share a point
+			// Large enough that living particles rarely share a point
 			var alive = Mathf.Max(1, settings.SpawnRate) * Mathf.Max(1, settings.LifetimeMax);
 			var wanted = Mathf.Clamp(alive * 8, 256, 4096);
 			var attempts = 0;
@@ -268,7 +261,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return points;
 		}
 
-		/// <summary>How far a particle travels along a horizontal axis before the client's easing stops it: v|v| / 2a</summary>
+		/// <summary>Distance travelled along a horizontal axis before decelerating to a stop: v|v| / 2a</summary>
 		static float Push(int speedMax, System.Random random)
 		{
 			var speed = ((float)random.NextDouble() * 2 - 1) * speedMax;
@@ -276,8 +269,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The spawn points (see SpawnPoints) as a mesh asset for the ParticleSystem's shape (effects/dust/&lt;hash&gt;.asset),
-		/// shared by every entity with the same brushes and the same settings they depend on, which also seed them.
+		/// The spawn points as a shared mesh asset (effects/dust/&lt;hash&gt;.asset), keyed and seeded by the brushes and
+		/// the settings they depend on.
 		/// </summary>
 		public static Mesh GetSpawnMesh(IReadOnlyList<HalfSpace[]> brushes, Vector3 min, Vector3 max, Settings settings, Vector3 origin,
 										out float spawnChance)
@@ -299,9 +292,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The spawn points around <paramref name="origin"/> (Unity's coordinates) as a mesh for the ParticleSystem's shape,
-		/// which takes triangles only: each point is a triangle of its own, and in Vertex mode the particles pick among the
-		/// vertices.
+		/// The spawn points relative to <paramref name="origin"/> (Unity coordinates) as a mesh. The shape module only
+		/// takes triangles, so each point is a degenerate triangle; Vertex mode picks among the vertices.
 		/// </summary>
 		public static Mesh BuildSpawnMesh(IReadOnlyList<Vector3> points, Vector3 origin)
 		{
@@ -321,7 +313,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return mesh;
 		}
 
-		/// <summary>The vertex data the DustMotes shader reads, in the order it packs them (see its Attributes)</summary>
+		/// <summary>The vertex streams the DustMotes shader reads, in its Attributes order</summary>
 		public static readonly List<ParticleSystemVertexStream> kVertexStreams = new()
 		{
 			ParticleSystemVertexStream.Position,
@@ -334,10 +326,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		};
 
 		/// <summary>
-		/// Sets the ParticleSystem up as the client runs the dust: emitting from the spawn points, SpawnRate a second (times the
-		/// chance an attempt finds a point) or all at once when frozen, each particle living LifetimeMin to LifetimeMax seconds
-		/// and rising or falling at a speed of up to SpeedMax, less FallSpeed. The rest is the shader's, which gets DistMax
-		/// (meters), the frozen flag and the scale-motes flag in Custom1.
+		/// Configures the ParticleSystem: emission from the spawn points at SpawnRate * spawnChance per second (or all at
+		/// once when frozen), lifetimes from LifetimeMin to LifetimeMax, vertical speed up to SpeedMax less FallSpeed.
+		/// Custom1 passes DistMax (meters) and the frozen and scale-motes flags to the shader.
 		/// </summary>
 		public static void Configure(ParticleSystem system, Settings settings, Mesh spawnMesh, float spawnChance, Material material)
 		{
@@ -345,7 +336,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			var count = spawnMesh != null ? spawnMesh.vertexCount : 0;
 
 			var main = system.main;
-			// Frozen particles are made when the entity is, whether it's on or not
+			// Frozen particles spawn even when the entity starts disabled
 			main.playOnAwake = settings.Frozen || (settings.Flags & DustFlags.On) != 0;
 			main.loop = !settings.Frozen;
 			main.duration = 1;
@@ -356,7 +347,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			main.startColor = (Color)settings.Color;
 			main.startLifetime = settings.Frozen ? new ParticleSystem.MinMaxCurve(1.0e8f)
 												 : new ParticleSystem.MinMaxCurve(settings.LifetimeMin, settings.LifetimeMax);
-			// func_dustmotes' sizes are a fraction of the distance (the shader multiplies), func_dustcloud's are units
+			// func_dustmotes sizes scale with distance in the shader; func_dustcloud sizes are units
 			main.startSize = settings.ScaleMotes ? new ParticleSystem.MinMaxCurve(settings.SizeMin / 10000.0f, settings.SizeMax / 10000.0f)
 												 : new ParticleSystem.MinMaxCurve(settings.SizeMin * toMeters, settings.SizeMax * toMeters);
 			main.maxParticles = settings.Frozen ? Mathf.Max(1, count)
@@ -380,13 +371,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			shape.shapeType = ParticleSystemShapeType.Mesh;
 			shape.meshShapeType = ParticleSystemMeshShapeType.Vertex;
 			shape.mesh = spawnMesh;
-			// Frozen particles take every point once
+			// Frozen particles use every point once
 			shape.meshSpawnMode = settings.Frozen ? ParticleSystemShapeMultiModeValue.Loop : ParticleSystemShapeMultiModeValue.Random;
 			shape.randomDirectionAmount = 0;
 			shape.randomPositionAmount = 0;
 			shape.normalOffset = 0;
 
-			// Up or down at a speed of up to SpeedMax, less FallSpeed: the client leaves the vertical speed as it starts
+			// Constant vertical speed of up to SpeedMax, less FallSpeed
 			var velocity = system.velocityOverLifetime;
 			velocity.enabled = !settings.Frozen;
 			velocity.space = ParticleSystemSimulationSpace.World;

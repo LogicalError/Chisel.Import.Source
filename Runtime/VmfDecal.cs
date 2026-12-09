@@ -4,30 +4,20 @@ using UnityEngine;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// A Source decal entity - <c>infodecal</c>, <c>info_overlay</c> or <c>info_projecteddecal</c> - imported
-	/// as data. The importer draws it with Chisel decals in the "Decals" group of the model it lands on
-	/// (<c>VmfChiselDecals</c>).
-	/// <para>
-	/// Source places each kind by different rules, so the values it places them by are kept as the map wrote
-	/// them, in Source's own units and axes. Whatever draws these later can then start from the real rules
-	/// instead of from a choice made at import time:
-	/// </para>
+	/// A Source decal entity (<c>infodecal</c>, <c>info_overlay</c> or <c>info_projecteddecal</c>), with its
+	/// placement values kept as the map wrote them, in Source units and axes. <c>VmfChiselDecals</c> draws it
+	/// with Chisel decals.
 	/// <list type="bullet">
-	/// <item><c>infodecal</c> is a point and a material. When the map spawns, the game traces a line from
-	/// origin-(5,5,5) to origin+(5,5,5) only to choose ONE entity: the first solid one the line hits, skipping
-	/// weapon_*, item_*, prop_static, prop_dynamic, prop_physics, prop_ragdoll, npc_bullseye and anything that
-	/// is not drawn, or the world when it hits nothing else. The engine is then given that entity and the point,
-	/// and places the decal itself (<c>CDecal::StaticDecal</c>). A named infodecal is applied when it is fired
-	/// instead, and then the line only hits brushes (<c>CDecal::TriggerDecal</c>).</item>
-	/// <item><c>info_overlay</c> is a quad in its own basis. The map compiler clips it onto the brush faces its
-	/// <c>sides</c> key lists, and onto nothing else (vbsp <c>Overlay_GetFromEntity</c>).</item>
-	/// <item><c>info_projecteddecal</c> is sent to the client with its angles and <c>Distance</c>, and the client
-	/// projects it (<c>CProjectedDecal::ProjectDecal</c>).</item>
+	/// <item><c>infodecal</c>: a point and a material, placed on the first solid entity (or the world) near the
+	/// point (<c>CDecal::StaticDecal</c>).</item>
+	/// <item><c>info_overlay</c>: a quad in its own basis, clipped onto the brush faces in its <c>sides</c> key
+	/// (<c>Overlay_GetFromEntity</c> in vbsp).</item>
+	/// <item><c>info_projecteddecal</c>: projected along its angles, up to <c>Distance</c>
+	/// (<c>CProjectedDecal::ProjectDecal</c>).</item>
 	/// </list>
 	/// <para>
-	/// It lives in a runtime assembly, the importer's own being editor-only, because Unity only attaches
-	/// components whose scripts are in one. Its GameObject is tagged EditorOnly, so this data doesn't reach a
-	/// player build; the Chisel decals that draw it are not tagged.
+	/// In the runtime assembly because Unity can't add components from an editor assembly. Its GameObject is
+	/// tagged EditorOnly, so the data stays out of player builds.
 	/// </para>
 	/// </summary>
 	[DisallowMultipleComponent]
@@ -69,15 +59,14 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// info_overlay.</summary>
 		public string material = "";
 
-		/// <summary><c>origin</c>, in Source units. vbsp does not read it for an info_overlay, which it places by
+		/// <summary><c>origin</c>, in Source units. Not used for an info_overlay, which is placed by
 		/// <see cref="basisOrigin"/>.</summary>
 		public Vector3 origin;
 
-		/// <summary><c>spawnflags</c>. infodecal and info_projecteddecal both remove themselves in deathmatch when
-		/// their SF_DECAL_NOTINDEATHMATCH flag is set.</summary>
+		/// <summary><c>spawnflags</c>.</summary>
 		public int spawnFlags;
 
-		/// <summary>infodecal <c>LowPriority</c>, which the game hands to the engine along with the decal.</summary>
+		/// <summary>infodecal <c>LowPriority</c>.</summary>
 		[Header("infodecal")]
 		public bool lowPriority;
 
@@ -111,18 +100,16 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// <summary>info_overlay <c>StartV</c> and <c>EndV</c>.</summary>
 		public Vector2 textureV;
 
-		/// <summary>info_overlay <c>RenderOrder</c>. vbsp refuses to compile a map with a value outside 0 to 3.</summary>
+		/// <summary>info_overlay <c>RenderOrder</c>, 0 to 3.</summary>
 		public int renderOrder;
 
-		/// <summary>info_overlay <c>fademindist</c>, in Source units as written. vbsp squares it when it is positive
-		/// and stores it for the engine.</summary>
+		/// <summary>info_overlay <c>fademindist</c>, in Source units.</summary>
 		public float fadeMinDistance;
 
-		/// <summary>info_overlay <c>fademaxdist</c>, in Source units as written. vbsp squares it when it is positive
-		/// and stores it for the engine.</summary>
+		/// <summary>info_overlay <c>fademaxdist</c>, in Source units.</summary>
 		public float fadeMaxDistance;
 
-		/// <summary>info_overlay <c>sides</c>: the faces it covers, and the only ones.</summary>
+		/// <summary>info_overlay <c>sides</c>: the only faces it covers.</summary>
 		public Side[] sides = Array.Empty<Side>();
 	}
 }

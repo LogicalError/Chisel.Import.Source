@@ -34,8 +34,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         public int Id = -1;
 
         /// <summary>
-        /// True when this was inside a Hammer `hidden` block. Those are hidden in the editor AND
-        /// skipped by the map compiler, so they are imported but left inactive.
+        /// True when this was inside a Hammer `hidden` block. vbsp skips those, so they are imported
+        /// inactive.
         /// </summary>
         public bool IsHidden;
 

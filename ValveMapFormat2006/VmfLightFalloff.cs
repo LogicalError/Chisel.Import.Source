@@ -6,14 +6,11 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 	/// How bright a Source light is at a distance, as VRAD bakes it, and the Unity light that comes closest.
 	/// </summary>
 	/// <remarks>
-	/// VRAD (utils/vrad/lightmap.cpp, SetLightFalloffParams and GatherSampleLight) lights a surface with
-	/// intensity / (c + l*d + q*d^2), d in units and at least 1. Without a fifty percent distance, the
-	/// intensity is scaled by c + 100*l + 10000*q, so "_light" is the brightness at 100 units. With one,
-	/// c, l and q come from a curve through 1 at 0, 1/2 at the fifty and 1/256 at the zero percent
-	/// distance, with a fade near the end. URP's punctual lights fall off as intensity / d^2 (meters)
-	/// inside a smooth range window, which is the same curve for lights that are purely quadratic.
-	/// The rest get the inverse square that is closest in log space
-	/// over the distances they light.
+	/// VRAD (SetLightFalloffParams and GatherSampleLight in utils/vrad/lightmap.cpp) lights a surface with
+	/// intensity / (c + l*d + q*d^2), d in units and at least 1. Without a fifty percent distance, "_light" is the
+	/// brightness at 100 units. With one, c, l and q come from a curve through 1 at 0, 1/2 at the fifty and 1/256
+	/// at the zero percent distance. URP lights fall off as intensity / d^2, which matches purely quadratic lights;
+	/// the rest get the closest inverse square in log space.
 	/// </remarks>
 	public struct VmfLightFalloff
 	{
@@ -27,8 +24,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 		/// <summary>"_distance" (units), 0 for none.</summary>
 		/// <remarks>
-		/// VRAD leaves it out of the lightmaps: it only becomes the world light's radius, past which the
-		/// engine stops lighting models with it. It caps <see cref="Reach"/>, not the curve.
+		/// Not used by VRAD for the lightmaps, only as the radius for lighting models. Caps <see cref="Reach"/>, not the curve.
 		/// </remarks>
 		public float MaxDistance;
 
@@ -53,7 +49,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				float a = 0, b = 1, c = 0;
 				SolveInverseQuadraticMonotonic(0, 1.0f, d50, 2.0f, d0, 256.0f, ref a, ref b, ref c);
 
-				// Rescaled so at least the fifty percent value is right, whatever the monotonic solve did
+				// Rescaled so the fifty percent value is exact
 				var v50 = c + d50 * (b + d50 * a);
 				var scale = 2.0f / v50;
 				falloff.Quadratic = a * scale;
@@ -67,7 +63,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				}
 				else if (Math.Abs(falloff.Quadratic) > 0)
 				{
-					// Where 1/x would turn around and brighten again: hold it there and fade to 10x that
+					// Cap where the curve would brighten again, and fade out to 10x that distance
 					var max = falloff.Linear / (-2.0f * falloff.Quadratic);
 					if (max > 0)
 					{
@@ -86,7 +82,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			if (falloff.Constant == 0 && falloff.Linear == 0 && falloff.Quadratic == 0)
 				falloff.Constant = 1;
 
-			// The intensity is scaled so "_light" is the brightness at 100 units
+			// Scaled so "_light" is the brightness at 100 units
 			var ratio = falloff.Constant + 100 * falloff.Linear + 100 * 100 * falloff.Quadratic;
 			if (ratio > 0)
 			{
@@ -115,15 +111,15 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return value;
 		}
 
-		/// <summary>Whether Unity's inverse square is this very curve.</summary>
+		/// <summary>Whether this curve is exactly an inverse square.</summary>
 		public readonly bool IsInverseSquare => Constant == 0 && Linear == 0 && Quadratic > 0 && EndFade <= StartFade;
 
-		/// <summary>The nearest distance (units) the fit looks at: lights rarely sit closer to what they light.</summary>
+		/// <summary>The nearest distance (units) the fit considers.</summary>
 		public const float NearestFitDistance = 32;
 
 		/// <summary>
-		/// The inverse square, strength / d^2, that is closest to this falloff in log space over the distances
-		/// from <see cref="NearestFitDistance"/> to <paramref name="farthest"/> (units): strength in units^2.
+		/// The strength (units^2) of the inverse square, strength / d^2, closest to this falloff in log space between
+		/// <see cref="NearestFitDistance"/> and <paramref name="farthest"/>.
 		/// </summary>
 		public readonly float FitInverseSquare(float farthest)
 		{
@@ -149,9 +145,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>How far the light reaches (units) before it is dimmer than <paramref name="threshold"/>.</summary>
-		/// <param name="brightness">The light's linear brightness, the one its falloff is relative to.</param>
-		/// <param name="strength">Its inverse square's strength, from <see cref="FitInverseSquare"/>.</param>
-		/// <param name="threshold">Linear brightness under which a light no longer shows.</param>
+		/// <param name="brightness">The light's linear brightness.</param>
+		/// <param name="strength">From <see cref="FitInverseSquare"/>.</param>
+		/// <param name="threshold">The linear brightness below which light no longer shows.</param>
 		public readonly float Reach(float brightness, float strength, float threshold)
 		{
 			var reach = (float)Math.Sqrt(Math.Max(0, brightness * strength / threshold));
@@ -166,12 +162,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// The URP spot angles (full angles, degrees) that come closest to a Source spot light's cone.
 		/// </summary>
 		/// <remarks>
-		/// ParseLightSpot: the inner cone defaults to 10 degrees and the outer one to the inner, the outer is
-		/// never less than the inner, both are held to 90, and a light whose cones are both 180 is a point
-		/// light. GatherSampleLight lights a direction theta off the axis with cos theta, times
-		/// ((cos theta - cos outer) / (cos inner - cos outer))^exponent between the cones (an exponent of 0 is 1).
-		/// URP lights its whole inner cone fully and falls off as t^2 between its angles, so the outer angle is
-		/// kept and the inner one is placed where both lights are at half brightness at the same angle.
+		/// Cone defaults and limits as in VRAD's ParseLightSpot; both cones at 180 make a point light. VRAD's
+		/// brightness falls off between the cones with an exponent, URP's as t^2, so the outer angle is kept and the
+		/// inner one is placed so both lights reach half brightness at the same angle.
 		/// </remarks>
 		public static void SpotAngles(float innerCone, float cone, float exponent,
 									  out float spotAngle, out float innerSpotAngle, out bool isPointLight)
@@ -202,7 +195,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				return cos * fringe;
 			}
 
-			// Source's half brightness angle: its brightness falls from 1 on the axis to 0 at the outer cone
+			// The angle at which Source's light is at half brightness
 			double low = 0, high = outer * Math.PI / 180;
 			for (int i = 0; i < 48; i++)
 			{
@@ -214,7 +207,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			}
 			var cosHalf = Math.Cos((low + high) / 2);
 
-			// URP: t = (cos theta - cos outer) / (cos inner - cos outer) and t^2 = 1/2 at that same angle
+			// URP: t = (cos theta - cos outer) / (cos inner - cos outer), with t^2 = 1/2 at that angle
 			var cosUnityInner = cosOuter + (cosHalf - cosOuter) / Math.Sqrt(0.5);
 			spotAngle = (float)Math.Min(2 * outer, 179);
 			innerSpotAngle = (cosUnityInner >= 1) ? 0 : (float)Math.Min(2 * Math.Acos(cosUnityInner) * 180 / Math.PI, spotAngle);
@@ -232,8 +225,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return true;
 		}
 
-		// mathlib_base.cpp: when the curve would not be monotonic, shifts the middle point towards the straight line
-		// between the ends until it is. (Its derivative test is Valve's own, at x = 1.)
+		// mathlib_base.cpp: moves the middle point towards the line between the ends until the curve is monotonic
 		static bool SolveInverseQuadraticMonotonic(float x1, float y1, float x2, float y2, float x3, float y3, ref float a, ref float b, ref float c)
 		{
 			if (x1 > x2) { (x1, x2) = (x2, x1); (y1, y2) = (y2, y1); }

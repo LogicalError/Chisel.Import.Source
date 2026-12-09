@@ -7,19 +7,13 @@ using UnityEngine.Rendering.Universal;
 namespace AeternumGames.Chisel.Import.Source
 {
 	/// <summary>
-	/// Source's fog, from the map's master env_fog_controller. Linear between two distances, and capped: it is the cap
-	/// that URP's own fog cannot do. Rendered by <see cref="SourceFogFeature"/>.
+	/// Source's fog, from the map's master env_fog_controller. Linear between two distances and capped at a maximum
+	/// density, which URP's own fog cannot do. Rendered by <see cref="SourceFogFeature"/>.
 	/// </summary>
 	/// <remarks>
-	/// game/client/viewrender.cpp: CViewRender::EnableWorldFog sets MATERIAL_FOG_LINEAR with GetFogStart/GetFogEnd/
-	/// GetFogMaxDensity, so the fog is saturate((distance - start) / (end - start)) * maxdensity. GetFogColor blends
-	/// colorPrimary and colorSecondary by the view direction when <c>fogblend</c> is set - 0.5 * dot(forward,
-	/// dirPrimary) + 0.5, with dirPrimary from <c>fogdir</c>, or from the entity's angles when <c>use_angles</c> is set
-	/// (CFogController::Activate, negated) - and does it on the 0..255 values, in gamma space.
-	/// <para>
-	/// Which controller: CFogSystem::LevelInitPostEntity walks the entity list, takes the first as master, then lets
-	/// ANY later one with SF_FOG_MASTER (spawnflags 1) replace it, so with several masters the last one wins.
-	/// </para>
+	/// fog = saturate((distance - start) / (end - start)) * maxdensity (CViewRender::EnableWorldFog, viewrender.cpp).
+	/// With <c>fogblend</c> set, the two colors are blended in gamma space by 0.5 * dot(forward, direction) + 0.5.
+	/// When several controllers are marked master, the last one wins (CFogSystem::LevelInitPostEntity).
 	/// </remarks>
 	[Serializable, VolumeComponentMenu("Post-processing/Chisel/Source Fog")]
 	[SupportedOnRenderPipeline(typeof(UniversalRenderPipelineAsset))]
@@ -46,7 +40,7 @@ namespace AeternumGames.Chisel.Import.Source
 		[Tooltip("fogend, in metres: the distance at which the fog reaches its cap.")]
 		public MinFloatParameter end = new MinFloatParameter(274.5f, 0.0f);
 
-		[Tooltip("fogmaxdensity: how much of the view the fog may take at its thickest. Source's default is 1; bm_c2a5a uses 0.5.")]
+		[Tooltip("fogmaxdensity: how much of the view the fog may take at its thickest. Source's default is 1.")]
 		public ClampedFloatParameter maxDensity = new ClampedFloatParameter(1.0f, 0.0f, 1.0f);
 
 		public bool IsActive() => enabled.value && maxDensity.value > 0 && end.value > start.value;

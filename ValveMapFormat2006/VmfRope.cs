@@ -4,25 +4,23 @@ using UnityEngine;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
     /// <summary>
-    /// The ropes, cables and wires a map draws, built as Source builds them (SDK 2013: CRopeKeyframe in rope.cpp on the
-    /// server, C_RopeKeyframe in c_rope.cpp on the client). Everything here is in Source units, z up.
+    /// Ropes, cables and wires, built as in Source (CRopeKeyframe in rope.cpp, C_RopeKeyframe in c_rope.cpp). Source
+    /// units, z up.
     /// <para>
-    /// move_rope and keyframe_rope are one class. Each such entity draws at most one rope, from itself to the entity its
-    /// NextKey names, with its own settings - a "chain" is only ropes that happen to share end points. The client hangs
-    /// the rope by simulating a few nodes on a string, then draws a camera-facing strip through a Catmull-Rom spline
-    /// over those nodes, with the texture advancing a fixed step per point.
+    /// Each move_rope or keyframe_rope draws at most one rope, to the entity its NextKey names. The rope is simulated
+    /// as a few nodes, then drawn as a camera-facing strip along a Catmull-Rom spline through them.
     /// </para>
     /// </summary>
     public static class VmfRope
     {
-        /// <summary>The settings a rope entity gives its rope, as the game reads and networks them.</summary>
+        /// <summary>A rope entity's settings, as networked.</summary>
         public struct Settings
         {
-            /// <summary>How many nodes the rope is simulated with, 2 to 10 (Type)</summary>
+            /// <summary>Simulated nodes, 2 to 10 (Type)</summary>
             public int Nodes;
             /// <summary>Spline points drawn between two nodes, 0 to 7 (Subdiv)</summary>
             public int Subdivisions;
-            /// <summary>Drawn zig-zagging, with three spline points of its own between nodes (Barbed)</summary>
+            /// <summary>Drawn zig-zagging with three fixed spline points between nodes (Barbed)</summary>
             public bool Barbed;
             /// <summary>The far end hangs free (Dangling)</summary>
             public bool Dangling;
@@ -36,7 +34,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             public string Material;
         }
 
-        /// <summary>One rope: the entity that draws it, and the entity it ends at - null for a dangling rope without one.</summary>
+        /// <summary>One rope and the entity it ends at; End is null for a dangling rope without one.</summary>
         public struct Link
         {
             public VmfEntity Rope;
@@ -48,22 +46,19 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         const int kMaxNodes      = 10;   // ROPE_MAX_SEGMENTS
         const int kType1Nodes    = 4;    // ROPE_TYPE1_NUMSEGMENTS
         const int kType2Nodes    = 2;    // ROPE_TYPE2_NUMSEGMENTS
-        const int kDefaultNodes  = 5;    // CRopeKeyframe's constructor, for a rope with no Type
+        const int kDefaultNodes  = 5;    // CRopeKeyframe's constructor
         const int kMaxSubdivisions = 7;  // MAX_ROPE_SUBDIVS - 1
         const int kSlackFudge    = -100; // ROPESLACK_FUDGEFACTOR
 
         /// <summary>
-        /// How long the rope is simulated. The client lets a rope sag for 251 steps as it spawns and keeps simulating it
-        /// while it moves - near the player, wind never lets it rest - so the shape shown is the one the simulation settles
-        /// on, with room for long, slack ropes to settle.
+        /// Simulation steps, enough for long, slack ropes to settle.
         /// </summary>
         public const int kSettleSteps = 2000;
 
-        /// <summary>The settings of a rope entity, read as CRopeKeyframe reads its keys, with its defaults for the missing
-        /// ones, and cut to what the network sends the client.</summary>
+        /// <summary>A rope entity's settings, with CRopeKeyframe's defaults, truncated to their network bit widths.</summary>
         public static Settings SettingsOf(VmfEntity rope)
         {
-            // A key written empty is still a key the game reads, as 0 (atoi and atof of nothing)
+            // An empty key reads as 0
             var keys = rope.PropertyText;
             var settings = new Settings
             {
@@ -83,13 +78,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                 settings.Nodes = (type == 0) ? kMaxNodes : (type == 1) ? kType1Nodes : kType2Nodes;
             }
 
-            // Sent in 4 bits, and the client draws at most 7
+            // Sent in 4 bits, drawn at most 7
             var subdivisions = keys.ContainsKey("Subdiv") ? rope.GetInteger("Subdiv") : 2;
             settings.Subdivisions = Mathf.Min(subdivisions & 15, kMaxSubdivisions);
 
-            // The legacy RopeShader picks one of three materials, and RopeMaterial names one. The game takes whichever it
-            // reads last, which is the one the map lists first (vbsp writes an entity's keys back to front); the importer
-            // doesn't keep that order, so RopeMaterial wins here.
+            // In Source the key read last wins; key order isn't kept, so RopeMaterial takes precedence over the
+            // legacy RopeShader
             var material = rope.GetText("RopeMaterial");
             if (material != null)
                 settings.Material = material;
@@ -101,21 +95,17 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             return settings;
         }
 
-        /// <summary>Whether an entity is a rope: move_rope and keyframe_rope are the same class in the game</summary>
+        /// <summary>Whether an entity is a rope (move_rope or keyframe_rope)</summary>
         public static bool IsRope(VmfEntity entity)
         {
             return entity.ClassName == "move_rope" || entity.ClassName == "keyframe_rope";
         }
 
         /// <summary>
-        /// The ropes these entities draw, in map order. A rope entity draws one when its NextKey finds an entity, or when
-        /// it dangles (CRopeKeyframe::Activate). The name is looked up as the game looks it up: the first entity in map
-        /// order that answers to it (<see cref="NamesMatch"/>), among the entities the map compiler kept - it drops the
-        /// ones hidden in Hammer. A hidden rope, which the importer brings in switched off, is resolved as it would be
-        /// with every hidden entity shown.
+        /// The ropes these entities draw, in map order: one per rope entity whose NextKey finds an entity, or that
+        /// dangles (CRopeKeyframe::Activate). NextKey resolves to the first matching entity (<see cref="NamesMatch"/>)
+        /// that isn't hidden; for a hidden rope, hidden entities count too.
         /// </summary>
-        /// <remarks>The game also needs the entity it finds to be a networked one, which only its code knows class by
-        /// class; a rope entity is.</remarks>
         public static List<Link> Links(IReadOnlyList<VmfEntity> entities)
         {
             var links = new List<Link>();
@@ -140,8 +130,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// CBaseEntity's NamesMatch (baseentity.cpp): the names are compared as far as they agree, ASCII letters
-        /// regardless of case, and they match when both end there, or when the query has a '*' there.
+        /// NamesMatch (baseentity.cpp): case-insensitive for ASCII, with a '*' in the query matching any remainder.
         /// </summary>
         public static bool NamesMatch(string query, string name)
         {
@@ -168,12 +157,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
         }
 
-        /// <summary>The first entity answering to a name, as CGlobalEntityList::FindEntityByName finds it</summary>
+        /// <summary>The first entity matching a name (CGlobalEntityList::FindEntityByName)</summary>
         sealed class NameIndex
         {
             readonly IReadOnlyList<VmfEntity> entities;
             readonly bool includeHidden;
-            // A query without a '*' only matches a name equal to it, which the dictionary answers at once
+            // Lookup for queries without a '*'
             readonly Dictionary<string, VmfEntity> firstByName = new(AsciiIgnoreCase.Instance);
 
             public NameIndex(IReadOnlyList<VmfEntity> entities, bool includeHidden)
@@ -192,14 +181,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                 name = null;
                 if (entity.IsHidden && !includeHidden)
                     return false;
-                // An entity without a name is never found
                 name = entity.GetText("targetname");
                 return !string.IsNullOrEmpty(name);
             }
 
             public VmfEntity Find(string query)
             {
-                // "!player" and the like name entities that only exist in the running game
+                // "!player" and similar only exist at runtime
                 if (string.IsNullOrEmpty(query) || query[0] == '!')
                     return null;
                 if (query.IndexOf('*') < 0)
@@ -241,9 +229,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// Where a rope ends at an entity, in Source units: its origin, or the world origin, where the game spawns an
-        /// entity that has none. (The client takes the end entity's WorldSpaceCenter, which is the origin for a rope
-        /// entity; for an entity with a model it would be the centre of its bounds.)
+        /// An entity's origin in Source units, or the world origin when it has none.
         /// </summary>
         public static Vector3 OriginOf(VmfEntity entity)
         {
@@ -251,8 +237,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// The rope length the server gives the client: the distance between the end points, truncated
-        /// (CRopeKeyframe::RecalculateLength), and 0 without an end. Sent in 15 bits.
+        /// The truncated distance between the end points, 0 without an end (CRopeKeyframe::RecalculateLength). Sent
+        /// in 15 bits.
         /// </summary>
         public static int RopeLength(Vector3 start, Vector3 end, bool hasEnd)
         {
@@ -260,8 +246,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// The longest a link between two nodes may stretch: the rope length plus the slack less 100, shared out over the
-        /// links in whole units (C_RopeKeyframe::RecomputeSprings), and never below 0 (ResetSpringLength).
+        /// The maximum length of a link between two nodes: rope length plus slack less 100, divided over the links in
+        /// whole units, at least 0 (C_RopeKeyframe::RecomputeSprings).
         /// </summary>
         public static float SpringLength(int ropeLength, int slack, int nodes)
         {
@@ -269,12 +255,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// The nodes of a rope once it has settled. They start on the line between the end points, and each step moves
-        /// them on with 98% of their velocity plus gravity (CSimplePhysics::Simulate, 50 steps a second), then pulls the
-        /// links that are longer than <paramref name="springLength"/> back to that length, three times over, locking the
-        /// ends after each pass (CBaseRopePhysics::ApplyConstraints, C_RopeKeyframe::CPhysicsDelegate). The solver never
-        /// quite satisfies the links, which is why this is simulated rather than solved as a hanging chain: taut ropes
-        /// still sag by what it lets through.
+        /// The settled rope nodes, simulated as in CSimplePhysics::Simulate and CBaseRopePhysics::ApplyConstraints.
+        /// Simulated rather than solved as a catenary, because the solver's slack makes taut ropes sag a little too.
         /// </summary>
         /// <param name="end">Where the far end starts; a dangling rope without an end starts toward the world origin.</param>
         /// <param name="lockEnd">False for a dangling rope, whose far end then falls.</param>
@@ -284,7 +266,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             const float kDamping  = 0.98f;
             var gravityStep = new Vector3(0, 0, -1500) * (kTimeStep * kTimeStep * 0.5f);
 
-            // Relative to the start: floats far from the origin would round every step
+            // Relative to the start for float precision
             var endPoint = end - start;
             var position = new Vector3[nodes];
             var previous = new Vector3[nodes];
@@ -327,19 +309,18 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             return position;
         }
 
-        // The spline positions between two nodes a barbed rope is drawn with: past the next node and back again
+        // Spline positions between two nodes for barbed ropes
         static readonly float[] kBarbedSubdivisions = { 1.5f, -0.5f, 0.5f };
 
-        /// <summary>How many spline points the client draws between two nodes</summary>
+        /// <summary>Spline points drawn between two nodes</summary>
         public static int DrawnSubdivisions(Settings settings)
         {
             return settings.Barbed ? kBarbedSubdivisions.Length : settings.Subdivisions;
         }
 
         /// <summary>
-        /// The points the strip is drawn through (C_RopeKeyframe::BuildRope): every node, and after each node but the last,
-        /// points on the Catmull-Rom spline through the node before it, the node itself and the two after it - the first
-        /// and last nodes standing in for the ones the rope doesn't have.
+        /// The points the strip is drawn through (C_RopeKeyframe::BuildRope): every node, with Catmull-Rom spline
+        /// points between them, clamping to the first and last node.
         /// </summary>
         public static Vector3[] RenderPoints(Vector3[] nodes, int subdivisions, bool barbed)
         {
@@ -375,9 +356,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 
         /// <summary>
-        /// How far the texture advances from one drawn point to the next, in texture heights (BuildRope). The rope's
-        /// length plus its slack less 100 is covered at 4 texels a unit over TextureScale, spread over one point per
-        /// subdivision plus one - which is fewer points than the rope has, so the texture runs on past that length.
+        /// The texture advance per drawn point, in texture heights (BuildRope).
         /// </summary>
         /// <param name="textureHeight">The height of the material's base texture in texels (GetMappingHeight)</param>
         public static float TextureStep(int ropeLength, Settings settings, int textureHeight)

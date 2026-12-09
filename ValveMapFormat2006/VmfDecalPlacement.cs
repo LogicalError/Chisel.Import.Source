@@ -6,21 +6,19 @@ using static Unity.Mathematics.math;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// Where a Chisel decal goes to draw a Source decal as Source places it: plain math on the map's own values in
-	/// Source units and axes.
+	/// Places a Chisel decal where Source places a decal, in Source units and axes.
 	/// <list type="bullet">
-	/// <item>info_overlay: a quad in its own basis, projected along <c>BasisNormal</c> (vbsp <c>overlay.cpp</c>). The
-	/// engine keeps <c>BasisU</c> and makes V as N x U, turned to agree with the map's <c>BasisV</c>. Corner i is at
-	/// origin + U x + V y of <c>uv</c>i and has texture coordinates (StartU, StartV), (StartU, EndV), (EndU, EndV),
-	/// (EndU, StartV).</item>
+	/// <item>info_overlay: a quad in its own basis, projected along <c>BasisNormal</c> (<c>overlay.cpp</c> in vbsp).
+	/// V is N x U, flipped to agree with <c>BasisV</c>. Corner i is at origin + U x + V y of <c>uv</c>i, with texture
+	/// coordinates (StartU, StartV), (StartU, EndV), (EndU, EndV), (EndU, StartV).</item>
 	/// <item>infodecal: a point. Every surface whose plane is within <see cref="kDecalDistance"/> gets the image
-	/// centred on the point, laid on by the surface's normal (<see cref="ComputeBasis"/>).</item>
+	/// centred on the point, oriented by the surface's normal (<see cref="ComputeBasis"/>).</item>
 	/// </list>
 	/// A Chisel decal projects along one direction, so an infodecal becomes one decal per surface normal.
 	/// </summary>
 	public static class VmfDecalPlacement
 	{
-		/// <summary>DECAL_DISTANCE: how far from an infodecal a surface's plane may be, in Source units.</summary>
+		/// <summary>How far from an infodecal a surface's plane may be, in Source units.</summary>
 		public const double kDecalDistance = 4.0;
 
 		/// <summary>How far past the faces a decal's box reaches, in Source units.</summary>
@@ -34,20 +32,19 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		{
 			/// <summary>The image's center, on the decal's plane.</summary>
 			public double3 center;
-			/// <summary>The image's +x: cross(up, normal), which is where a Chisel decal looking along -normal with
-			/// this up puts its local +x.</summary>
+			/// <summary>The image's +x: cross(up, normal), the local +x of a Chisel decal looking along -normal.</summary>
 			public double3 right;
 			/// <summary>The image's +y.</summary>
 			public double3 up;
-			/// <summary>Out of the surfaces, towards whoever looks at the decal.</summary>
+			/// <summary>Pointing out of the surfaces.</summary>
 			public double3 normal;
 			/// <summary>Width (along right) and height (along up).</summary>
 			public double2 size;
-			/// <summary>Texture coordinates as a Chisel decal takes them: uvOffset + uvScale * p, p from (0,0) at
-			/// the image's lower left to (1,1) at its upper right. Unity's v runs up the image, Source's down.</summary>
+			/// <summary>Chisel decal texture coordinates: uvOffset + uvScale * p, with p from (0,0) at the image's lower
+			/// left to (1,1) at its upper right. Unity's v runs up, Source's down.</summary>
 			public float2 uvScale;
 			public float2 uvOffset;
-			/// <summary>False for a quad that isn't a rectangle; the frame is then the rectangle with its first edge.</summary>
+			/// <summary>False for a quad that isn't a rectangle; the frame is then the rectangle on its first edge.</summary>
 			public bool isRectangle;
 		}
 
@@ -114,9 +111,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The engine's texture basis for a decal on a surface (R_DecalComputeBasis without a given s axis): on floors
-		/// and ceilings s runs along world X, on walls t runs down world Z. The image's s runs along s and its t down
-		/// along t.
+		/// The texture basis for a decal on a surface: on floors and ceilings s runs along world X, on walls t runs
+		/// down world Z.
 		/// </summary>
 		public static void ComputeBasis(double3 surfaceNormal, out double3 s, out double3 t)
 		{
@@ -157,10 +153,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// How far along the normal to put the decal's box center, and how deep to make the box, so that it reaches
-		/// every face point from minDistance to maxDistance (signed distances along the normal from the frame's
-		/// center) and every face counts as facing it. A surface takes a Chisel decal only when the box center is on
-		/// its front side, so frontDistance is the least distance the center needs for that (at least maxDistance).
+		/// The decal box's center distance along the normal and its depth, so it reaches every face point from
+		/// <paramref name="minDistance"/> onwards. A Chisel decal only applies to a surface when the box center is in
+		/// front of it, so <paramref name="frontDistance"/> is the least distance that is in front of every face.
 		/// </summary>
 		public static void GetDepth(double minDistance, double frontDistance, out double centerDistance, out double depth)
 		{
@@ -169,8 +164,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The least distance along the frame's normal at which a point is on the front side of a face's plane, or
-		/// negative infinity when the face turns away from the normal (no distance helps).
+		/// The least distance along the frame's normal that is in front of a face's plane, or negative infinity when
+		/// the face points away from the normal.
 		/// </summary>
 		public static double FrontDistance(in Frame frame, double3 faceNormal, double3 pointOnFace)
 		{
@@ -197,8 +192,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The Chisel decal for a frame: its GameObject's position and rotation, in Unity space, and its settings.
-		/// The decal looks along -normal with the image's up as its up, so its local +x is the frame's right.
+		/// The Chisel decal for a frame: its position and rotation in Unity space, and its settings. The decal looks
+		/// along -normal with the image's up as its up.
 		/// </summary>
 		public static void ToChisel(in Frame frame, double centerDistance, double depth,
 									out float3 position, out quaternion rotation, out ChiselDecalSettings settings)
@@ -210,7 +205,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 			settings = ChiselDecalSettings.Default;
 			settings.size        = (float3)(new double3(frame.size, depth) * SourceEngineUnits.VmfInvMeters);
-			// Local +z points into the surfaces, so a point centerDistance in front of the image is at -centerDistance
+			// Local +z points into the surfaces
 			settings.center      = new float3(0, 0, (float)(-centerDistance * SourceEngineUnits.VmfInvMeters));
 			settings.projection  = ChiselDecalProjection.Orthographic;
 			settings.transparent = true;

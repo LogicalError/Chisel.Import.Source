@@ -54,9 +54,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return SourceEngineUnits.Swizzle(inputV);
 		}
 
-		// EditorUtility.DisplayProgressBar forces an editor repaint, so calling it once per solid
-		// costs considerably more than the work it is reporting on. A few updates a second is
-		// indistinguishable to look at.
+		// DisplayProgressBar repaints the editor, which costs more than the work per solid, so it is throttled
 		const double kProgressIntervalSeconds = 0.1;
 		static readonly System.Diagnostics.Stopwatch s_ProgressTimer = System.Diagnostics.Stopwatch.StartNew();
 		static double s_NextProgressUpdate;
@@ -72,14 +70,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 #endif
 		}
 
-		// Reading material.mainTexture forces the texture asset to load, and the same handful of
-		// materials is shared across tens of thousands of sides. The size cannot change during an
-		// import, so resolve it once per material.
+		// Reading the texture loads it, and few materials are shared by many sides, so sizes are cached per import
 		const int kDefaultTextureSize = 256;
 		static readonly int kMainTexPropertyID = Shader.PropertyToID("_BaseMap");
 		static readonly Dictionary<Material, Vector2Int> s_TextureSizes = new();
 
-		/// <summary>Lets go of the materials the last import looked at (ImporterContextMenu.ImportMap, when it ends).</summary>
+		/// <summary>Releases the material cache of the last import.</summary>
 		public static void ReleaseImportCaches() => s_TextureSizes.Clear();
 
 		static void GetTextureSize(Material material, out int width, out int height)
@@ -177,16 +173,15 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return plane;
 		}
 
-		// Source's axes as Unity's, in double: SourceEngineUnits.VmfSwizzle trades y and z
+		// Source axes to Unity axes in double precision (swaps y and z)
 		static double3 SwizzleD(VmfVector3 input) { return new double3(input.X, input.Z, input.Y); }
 
-		// 1.22 / 64: the scale VmfPointsToUnityPlane gives a plane's distance, (decimal)VmfInvMeters
+		// 1.22 / 64, the same scale VmfPointsToUnityPlane uses
 		static readonly double kInvMeters = (double)(decimal)SourceEngineUnits.VmfInvMeters;
 
 		/// <summary>
-		/// The pivot of a brush made from a solid: the average of its sides' plane points, in Unity units and rounded to
-		/// float FIRST. That float is what the brush's transform carries, so the planes
-		/// are made local to exactly it (<see cref="LocalPlaneOf"/>) and rounding it cannot move the brush.
+		/// The pivot of a brush: the average of its sides' plane points in Unity units, rounded to float before the
+		/// planes are made local to it (<see cref="LocalPlaneOf"/>), so the rounding cannot move the brush.
 		/// </summary>
 		public static float3 PivotOf(VmfSolid solid)
 		{
@@ -197,11 +192,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// A side's plane in the brush's own space, as the CSG is handed it (ChiselBrushDefinition.SetPlanes): the side's
-		/// three points in Unity units relative to the pivot, the plane computed from them in double, rounded to float
-		/// ONCE. It is the plane <see cref="VmfPointsToUnityPlane"/> makes in world space, oriented the same way (the cross
-		/// product is taken after the swizzle), never a world plane rounded and then shifted. Whatever the planes make of
-		/// the brush is the CSG's to derive, exactly.
+		/// A side's plane relative to the pivot, for ChiselBrushDefinition.SetPlanes: computed in double from the
+		/// side's points and rounded to float once. Oriented like <see cref="VmfPointsToUnityPlane"/>.
 		/// </summary>
 		public static float4 LocalPlaneOf(VmfPlane input, float3 pivot)
 		{
@@ -243,14 +235,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			s_TextureSizes.Clear();
 			var importStopwatch = System.Diagnostics.Stopwatch.StartNew();
 
-			// Every brush is imported. The ones that aren't world geometry (triggers, clips, hints...) go to models
-			// of their own next to the world model, so they never cut it.
+			// Brushes that aren't world geometry (triggers, clips, hints...) go to separate models
 			var brushModels = new VmfBrushModels(model != null ? model.transform.parent : null);
 			// The world (or an instance's world) never moves
 			if (model != null)
 				VmfBrushModels.SetStatic(model.gameObject, moves: false);
 
-			// Which brush and surface shows each side, for the decals the entity import puts on them
+			// The brush and surface of each side, for decals
 			var brushIndex = VmfBrushIndex.Begin(world);
 
 			// iterate through all world solids.
@@ -307,16 +298,15 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						//if (IsInvisibleMaterial(side.Material))
 						//pr.IsVisible = false;
 
-						// Only a displacement blends a second layer; any other face gets the material as vbsp patches it.
+						// Only displacements blend a second layer; other faces get the material as vbsp patches it
 						Material material = FaceMaterial(gameResources, role, side, brushFace: side.Displacement == null);
-						// A displacement replaces its face, so decals can't go on the brush there
+						// Decals can't go on a face a displacement replaces
 						sideDrawn[j] = side.Displacement == null && FaceKind(gameResources, role, side) == VmfFaceKind.Drawn;
 
 						// fallback to default material.
 						if (material == null)
 						{
-							// Each warning costs a full stack trace: with hundreds of missing
-							// materials, the warning itself is the cost.
+							// Each warning logs a stack trace, which is costly with many missing materials
 							//if (!side.Material.StartsWith("TOOLS"))
 								Debug.LogWarning($"Could not find the Material {side.Material}");
 							material = ChiselDefaultMaterials.Defaults.defaultFloorMaterial;
@@ -353,15 +343,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 					// build a very large cube brush.
 					ChiselBrushComponent go = CreateBrush(gameResources, brushModels, model, null, solid, role, roleName);
 
-					// Hidden in Hammer means the map compiler skips it too (vbsp has no handler for
-					// the `hidden` block either), so it is imported but left inactive.
+					// vbsp skips solids hidden in Hammer, so they are imported inactive
 					if (solid.IsHidden) go.gameObject.SetActive(false);
 
 					// TODO: should output all sides that are not displaced, but visible
 					if (!enabled) go.enabled = false;
 
-					// The brush IS its sides' planes, local to its pivot: the CSG derives the outline from them exactly,
-					// one face per plane that bounds it, and the surfaces are one per plane in side order.
+					// The brush is defined by its planes; the CSG derives the outline from them
 					var pivot = PivotOf(solid);
 					var localPlanes = GivePlanes(go, solid, pivot, planeSurfaces);
 
@@ -370,8 +358,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						VmfSolidSide side = solid.Sides[j];
 						var surface = planeSurfaces[j];
 
-						// calculate the texture coordinates: against the plane the CSG draws the face with, in the brush's
-						// space; a displacement's mesh is built below in world space, against the world plane
+						// calculate the texture coordinates against the local plane; displacements are built in world
+						// space, against the world plane
 						GetTextureSize(surface.RenderMaterial, out int w, out int h);
 						if (side.Displacement != null)
 							CalculateTextureCoordinates(go, unfixedOrigin, surface, new Plane(planes[j].xyz, planes[j].w), w, h, side.UAxis, side.VAxis, float3.zero);
@@ -379,7 +367,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 							CalculateTextureCoordinates(go, unfixedOrigin, surface, new Plane(localPlanes[j].xyz, localPlanes[j].w), w, h, side.UAxis, side.VAxis, pivot);
 					}
 
-					// the outline the CSG derived; null when the planes make no brush (the CSG says why)
+					// null when the planes make no valid brush
 					var outline = go.definition.Validate() ? go.definition.BrushOutline : null;
 
 					BuildDisplacements(go, outline, planes, pivot, DisplacementSurfaces);
@@ -463,20 +451,15 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 							Material material;
 							if (isWater)
 							{
-								// func_water_analog brushes are authored entirely with toolsnodraw. Source
-								// replaces only the upper horizontal face with the entity's WaterMaterial;
-								// the remaining faces merely define the moving volume.
+								// Only the upper horizontal face of a func_water_analog gets its WaterMaterial;
+								// the other faces only define the volume
 								var isSurface = j == waterSurfaceSide;
 								material = isSurface ? waterMaterial : ChiselDefaultMaterials.Defaults.userHiddenSurfacesMaterial;
 								sideDrawn[j] = isSurface;
 							} else
 							{
-								// A displacement replaces its face as it does on a world brush (see the world solids above),
-								// and any other face gets the material as vbsp patches it for a plain brush face. vbsp compiles
-								// no displacement on an entity's brush - a func_detail's included, whose brushes it moves into
-								// the world keeping their entity (DispGetFaceInfo: "displacement found on a(n) func_detail
-								// entity - not supported") - so a map has one only while Hammer hides it.
-								// It is imported as Hammer shows it.
+								// As on world brushes. vbsp doesn't compile displacements on entity brushes
+								// (DispGetFaceInfo), but they are imported as Hammer shows them.
 								material = FaceMaterial(gameResources, role, side, brushFace: side.Displacement == null);
 								sideDrawn[j] = side.Displacement == null && FaceKind(gameResources, role, side) == VmfFaceKind.Drawn;
 							}
@@ -503,21 +486,19 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 							planes[j] = new float4(clip.normal, clip.distance);
 							planeSurfaces[j] = surface;
 
-							// keep track of the surface used to cut the mesh (see the world solids above)
+							// keep track of the surface used to cut the mesh
 							if (!isWater && side.Displacement != null)
 								DisplacementSurfaces.Add(new DisplacementSide { side = side, surface = surface, descriptionIndex = j });
 						}
 
 						ChiselBrushComponent go = CreateBrush(gameResources, brushModels, model, entity, solid, role, roleName);
 
-						// Hidden in Hammer means the map compiler skips it too (vbsp has no handler for
-						// the `hidden` block either), so it is imported but left inactive. A shared
-						// func_detail model cannot carry this state for the whole entity, so keep it on
-						// each imported brush.
+						// vbsp skips hidden solids and entities, so they are imported inactive, per brush
+						// since a shared func_detail model can't carry it per entity
 						var hidden = solid.IsHidden || entity.IsHidden;
 						if (hidden) go.gameObject.SetActive(false);
 
-						// A displacement's brush is kept out of the CSG, as on a world brush
+						// Displacement brushes are kept out of the CSG
 						if (DisplacementSurfaces.Count > 0)
 						{
 							go.enabled = false;
@@ -526,7 +507,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 												 "which vbsp does not compile; imported as Hammer shows it");
 						}
 
-						// The brush IS its sides' planes, local to its pivot (see the world solids above)
+						// The brush is defined by its planes
 						var pivot = PivotOf(solid);
 						var localPlanes = GivePlanes(go, solid, pivot, planeSurfaces);
 
@@ -535,8 +516,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                         VmfSolidSide side = solid.Sides[j];
 						var surface = planeSurfaces[j];
 
-                        // calculate the texture coordinates, against the plane the CSG draws the face with; a displacement's
-                        // mesh is built below in world space, against the world plane (see the world solids above)
+                        // calculate the texture coordinates against the local plane; displacements against the world plane
                         GetTextureSize(surface.RenderMaterial, out int w, out int h);
                         if (!isWater && side.Displacement != null)
                             CalculateTextureCoordinates(go, unfixedOrigin, surface, new Plane(planes[j].xyz, planes[j].w), w, h, side.UAxis, side.VAxis, float3.zero);
@@ -544,13 +524,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                             CalculateTextureCoordinates(go, center, surface, new Plane(localPlanes[j].xyz, localPlanes[j].w), w, h, side.UAxis, side.VAxis, pivot);
                     }
 
-                    // the outline the CSG derived; null when the planes make no brush (the CSG says why)
+                    // null when the planes make no valid brush
                     var outline = go.definition.Validate() ? go.definition.BrushOutline : null;
                     BuildDisplacements(go, outline, planes, pivot, DisplacementSurfaces);
                     go.transform.position += (Vector3)pivot;
                     brushIndex.Add(solid, go, outline, sideDrawn);
 
-                    // the displacements were built in world space and moved along with the brush (see the world solids above)
+                    // the displacements were built in world space and moved along with the brush
                     foreach (Transform child in go.transform)
                         child.position -= go.transform.position;
 
@@ -574,8 +554,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 					  $" - {world.Solids.Count} solids, {world.Entities.Count} entity brushes, {s_TextureSizes.Count} materials");
 		}
 
-		// Builds the brush's displacements, in world space while the brush still sits at the origin: each replaces its face,
-		// which is left casting shadows only
+		// Builds the brush's displacements in world space, before the brush is moved to its pivot. The replaced faces
+		// only cast shadows.
 		static void BuildDisplacements(ChiselBrushComponent go, BrushMesh outline, float4[] planes, float3 pivot, List<DisplacementSide> displacements)
 		{
 			foreach (DisplacementSide displacement in displacements)
@@ -600,7 +580,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			}
 		}
 
-		/// <summary>The upper horizontal face Source turns into a func_water_analog surface.</summary>
+		/// <summary>The upper horizontal face of a func_water_analog brush, drawn as its water surface.</summary>
 		internal static int WaterSurfaceSideIndex(VmfSolid solid)
 		{
 			if (solid == null || solid.Sides == null)
@@ -624,8 +604,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return best;
 		}
 
-        // clip is the face's plane in the space the texture is expressed in, and pivot where that space's origin is in the
-        // world: Source projects world positions, so each axis's offset takes the pivot along
+        // clip is the face's plane in texture space, and pivot is that space's origin in the world. Source projects
+        // world positions, so the pivot is added to each axis's offset.
         private static void CalculateTextureCoordinates(ChiselBrushComponent pr, Vector3 unfixedOrigin, ChiselSurface surface, Plane clip, int textureWidth, int textureHeight, VmfAxis UAxis, VmfAxis VAxis, float3 pivot)
 		{
 			var localToPlaneSpace = MathExtensions.GenerateLocalToPlaneSpaceMatrix(new float4(clip.normal, clip.distance));
@@ -708,7 +688,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return VmfBrushContents.FaceKindOf(role, gameResources.GetMaterialContents(side.Material));
 		}
 
-		// The material a face gets, from what the face produces in Source (VmfBrushContents.FaceKindOf)
+		// The material for a face, by its kind (VmfBrushContents.FaceKindOf)
 		static Material FaceMaterial(GameResources gameResources, VmfBrushRole role, VmfSolidSide side, bool brushFace)
 		{
 			var kind = FaceKind(gameResources, role, side);
@@ -724,19 +704,15 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			}
 		}
 
-		// Whether a face of this kind is drawn with its own material, which is imported for it; the others get one of the
-		// project's own (FaceMaterial), and MaterialRequests leaves them out
+		// Whether a face of this kind uses its own imported material rather than a built-in one
 		static bool ImportsItsMaterial(VmfFaceKind kind)
 		{
 			return kind != VmfFaceKind.Sky && kind != VmfFaceKind.Collision && kind != VmfFaceKind.ShadowOnly && kind != VmfFaceKind.Hidden;
 		}
 
 		/// <summary>
-		/// The materials <see cref="Import"/> asks for, for this world's brushes, in the order it asks: each face drawn with its
-		/// own material (<see cref="ImportsItsMaterial"/>), a face that is no displacement as vbsp patches it for a brush face
-		/// and a displacement's as it is - on a world brush and on a brush entity's alike - and a func_water_analog's
-		/// WaterMaterial in place of its faces. Asked for first, they are written together (GameResources.PrepareMaterials)
-		/// rather than one refresh each.
+		/// The materials <see cref="Import"/> will request for this world's brushes, in the same order, so they can be
+		/// prepared together (GameResources.PrepareMaterials).
 		/// </summary>
 		public static List<(string material, bool isSprite, bool brushFace)> MaterialRequests(GameResources gameResources, VmfWorld world)
 		{
@@ -775,10 +751,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The material sky faces are drawn with, whose surfaces are drawn and collide but cast no shadows. vbsp and VRAD let
-		/// the sky and the sun in through a sky face, and the brushes a level is sealed in are mostly sky faces: one that
-		/// cast shadows would also block the light in a bake (<see cref="SurfaceDestinationFlagsExtensions.Normalize"/>),
-		/// and a sealed level would bake in the dark. A material that has surface parameters already keeps them.
+		/// The material for sky faces, which render and collide but cast no shadows, so they don't block light in a bake
+		/// (<see cref="SurfaceDestinationFlagsExtensions.Normalize"/>). Existing surface metadata is kept.
 		/// </summary>
 		public static Material SkyFaceMaterial(Material skybox)
 		{
@@ -795,10 +769,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return material;
 		}
 
-		// A world brush goes to the world model, and a brush of an entity vbsp compiles on its own to that entity's
-		// model. Both are named after what they are made of, as vbsp decides it: a brush with any glass, grate, slime or
-		// water side is that ("Glass 247412"). Any other brush goes to the model for its role, named after the role
-		// ("Clip 1234", "Trigger 5678"), and keeps the default contents: it never meets the world's brushes.
+		// World and entity brushes are named after their contents ("Glass 247412"); other brushes go to the model for
+		// their role, named after it ("Clip 1234"), with default contents.
 		static ChiselBrushComponent CreateBrush(GameResources gameResources, VmfBrushModels brushModels, ChiselModelComponent world,
 												VmfEntity entity, VmfSolid solid, VmfBrushRole role, string roleName)
 		{
@@ -819,9 +791,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// A displacement vertex's colour: white, with Hammer's painted alpha (0..255) as its alpha - the
-		/// weight a blending material mixes its second layer in by. A displacement nobody painted is 0
-		/// throughout, as it is in Source, which shows the first layer only.
+		/// A displacement vertex's colour: white, with the painted alpha (0..255) as the blend weight of the
+		/// second layer. Unpainted displacements are 0, showing only the first layer.
 		/// </summary>
 		public static Color DisplacementVertexColor(VmfSolidSideDisplacement displacement, int row, int column)
 		{

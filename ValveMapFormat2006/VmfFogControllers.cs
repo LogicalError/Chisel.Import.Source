@@ -12,8 +12,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 	/// The map's fog: env_fog_controller for the level, and sky_camera's own for the 3D skybox.
 	/// </summary>
 	/// <remarks>
-	/// The values are read as the game reads them; what they mean is documented on <see cref="SourceFog"/>, and how
-	/// they are rendered in Runtime/Shaders/SourceFog.shader.
+	/// See <see cref="SourceFog"/> for what the values mean.
 	/// </remarks>
 	public static class VmfFogControllers
 	{
@@ -39,9 +38,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The controller the game would use. CFogSystem::LevelInitPostEntity takes the first env_fog_controller it
-		/// finds, then lets ANY later one carrying the Master spawnflag replace it - so with several masters the LAST
-		/// wins, and with none at all the first does.
+		/// The controller Source uses: the last one with the Master spawnflag, or else the first
+		/// (CFogSystem::LevelInitPostEntity).
 		/// </summary>
 		public static VmfEntity Master(VmfWorld world)
 		{
@@ -57,9 +55,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// What an entity's fog keys say, with the distances in metres. <paramref name="scale"/> divides them, which is
-		/// what the sky view does with sky_camera's (CSkyboxView::Enable3dSkyboxFog) because the miniature is that many
-		/// times smaller; the level's fog passes 1. maxdensity is never scaled.
+		/// Reads an entity's fog keys, with distances in metres divided by <paramref name="scale"/>. The 3D skybox
+		/// passes its scale (CSkyboxView::Enable3dSkyboxFog). maxdensity is never scaled.
 		/// </summary>
 		public static Fog Read(VmfEntity entity, float scale = 1)
 		{
@@ -71,8 +68,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			var blend   = entity.GetInteger("fogblend") != 0;
 			var enabled = entity.GetInteger("fogenable") != 0;
 
-			// fogdir, or the entity's own angles when use_angles is set. CFogController::Activate takes
-			// AngleVectors(GetAbsAngles()) and NEGATES it, and CSkyCamera does the same for the sky's fog.
+			// fogdir, or the negated forward of the entity's angles when use_angles is set (CFogController::Activate)
 			Vector3 direction;
 			if (entity.GetInteger("use_angles") != 0 && entity.TryGetProperty("angles", out VmfVector3 angles))
 				direction = -(VmfEntityConverter.SkyTurnOf(angles) * Vector3.forward);
@@ -85,13 +81,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			var start  = entity.GetFloat("fogstart") * SourceEngineUnits.VmfInvMeters / divide;
 			var end    = entity.GetFloat("fogend")   * SourceEngineUnits.VmfInvMeters / divide;
 
-			// Source's default is 1, and a key of 0 means no fog at all rather than "unset"
+			// Defaults to 1; an explicit 0 means no fog
 			var maxDensity = entity.TryGetProperty("fogmaxdensity", out float density) ? Mathf.Clamp01(density) : 1.0f;
 
 			return new Fog(enabled, color, colorSecondary, blend, direction, start, end, maxDensity);
 		}
 
-		/// <summary>fogcolor and fogcolor2 are "R G B" in 0..255, gamma encoded, and stay that way.</summary>
+		/// <summary>fogcolor and fogcolor2: "R G B" in 0..255, kept gamma encoded.</summary>
 		static Color ColorOf(VmfEntity entity, string key, Color fallback)
 		{
 			if (!entity.TryGetProperty(key, out VmfVector3 value) || value == null)
@@ -113,8 +109,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Adds <see cref="SourceFogFeature"/> to each renderer of the active URP asset that lacks it, the way
-		/// <see cref="VmfPostProcessingConverter.EnsureExposureFeature"/> adds its own.
+		/// Adds <see cref="SourceFogFeature"/> to each renderer of the active URP asset that lacks it.
 		/// </summary>
 		/// <returns>What was added, or null when nothing was.</returns>
 		public static string EnsureFogFeature()
@@ -152,7 +147,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				AssetDatabase.AddObjectToAsset(feature, rendererData);
 				AssetDatabase.TryGetGUIDAndLocalFileIdentifier(feature, out _, out long localId);
 
-				// The feature list and its map of local ids, as ScriptableRendererDataEditor keeps them
+				// Add to the feature list and its local id map, as ScriptableRendererDataEditor does
 				var serialized = new SerializedObject(rendererData);
 				var features = serialized.FindProperty("m_RendererFeatures");
 				var map      = serialized.FindProperty("m_RendererFeatureMap");
@@ -163,7 +158,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				serialized.ApplyModifiedProperties();
 				rendererData.SetDirty();
 				EditorUtility.SetDirty(rendererData);
-				// This renderer's file only: SaveAssets wrote every unsaved asset in the project with it
+				// Only this asset; SaveAssets would save every dirty asset in the project
 				AssetDatabase.SaveAssetIfDirty(rendererData);
 				added.Add(rendererData.name);
 			}

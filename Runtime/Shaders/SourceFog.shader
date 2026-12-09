@@ -1,17 +1,10 @@
-// Source's fog over the frame: linear between two distances and capped at a maximum density, which is the part URP's
-// own fog cannot express (viewrender.cpp, CViewRender::EnableWorldFog). Blended on the gamma-encoded colour, as Source
-// blends it, then taken back to linear for the HDR target.
+// Source's fog over the frame: linear between two distances and capped at a maximum density
+// (CViewRender::EnableWorldFog, viewrender.cpp). Blended in gamma space, as Source does.
 //
-// The sky is never fogged. Source's world fog is for the world; a 3D skybox carries its own, which its view is drawn
-// with (CSkyboxView::Enable3dSkyboxFog), and the 2D sky is not fogged at all. Two things say "sky" here:
-//
-//   - alpha 0, which Chisel/Source/Sky Face writes on every sky face in every view. It has to be a mark rather than a
-//     depth test, because a sky face is an ordinary opaque surface: it writes the depth of a wall that may be metres
-//     away, and fogging the vista by the distance of the wall it is painted on would lay the level's haze over it.
-//   - depth at the far plane, which is the 2D skybox, drawn where nothing else was.
-//
-// The mark does not leave this pass: every path below returns alpha 1, so nothing downstream ever sees the 0. Without
-// that, the mark would reach URP's post chain, where an opaque surface with no alpha is not something to rely on.
+// The sky is not fogged. Sky pixels are either:
+//   - alpha 0, written by Chisel/Source/Sky Face. A sky face writes the depth of its wall, so depth can't be used.
+//   - at the far plane: the 2D skybox.
+// Every path returns alpha 1, so the sky mark doesn't reach URP's post processing.
 Shader "Hidden/Chisel/Source/Fog"
 {
     SubShader
@@ -27,11 +20,9 @@ Shader "Hidden/Chisel/Source/Fog"
             #pragma vertex Vert
             #pragma fragment Frag
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-            // Blit.hlsl lives in core's Runtime/Utilities, not in URP's ShaderLibrary.
             #include "Packages/com.unity.render-pipelines.core/Runtime/Utilities/Blit.hlsl"
 
-            // The pass's own depth, declared and bound by SourceFogFeature. Not _CameraDepthTexture: that one is only
-            // bound when something else in the frame set it, and a constant depth would cover the frame in fog colour.
+            // Bound by SourceFogFeature; _CameraDepthTexture is only bound when another pass requested it
             TEXTURE2D_X(_SourceFogDepth);
 
             float4 _SourceFogColor;             // primary, gamma encoded
@@ -45,22 +36,13 @@ Shader "Hidden/Chisel/Source/Fog"
                 float2 uv = input.texcoord;
                 half4 scene = SAMPLE_TEXTURE2D_X(_BlitTexture, sampler_LinearClamp, uv);
 
-                // A sky face said so. The test is "is there NO geometry in this pixel", and it is exact rather than a
-                // compromise: a sky face writes alpha exactly 0, and any fragment the alpha test lets through writes
-                // an alpha above 0 - a covered sample cannot contribute 0. So a pixel resolves to 0 only when every
-                // one of its samples is sky. The epsilon is there for the target's 8-bit quantisation and nothing
-                // else, which is why it is small and not 0.5.
-                //
-                // It has to be small. Alpha to coverage makes a cutout fragment export its COVERAGE (URP's AlphaClip
-                // -> SharpenAlphaStrict), so a fence edge resolves to a fraction, and at 0.5 every antialiased edge
-                // pixel against sky would have escaped the fog - a sharp unfogged fringe around exactly the surfaces
-                // the coverage mask was added to smooth. At 0.05 a pixel with any real geometry in it is fogged, and
-                // one that is essentially all sky is not.
+                // Sky face: only a pixel whose samples are all sky resolves to alpha 0. The threshold is small because
+                // alpha to coverage gives antialiased cutout edges a fractional alpha, and those must still be fogged.
                 if (scene.a < 0.05)
                     return half4(scene.rgb, 1);
 
                 float rawDepth = LOAD_TEXTURE2D_X(_SourceFogDepth, uint2(input.positionCS.xy)).r;
-                // Nothing in front of the far plane means the 2D skybox, and that is not fogged either
+                // 2D skybox
                 #if UNITY_REVERSED_Z
                     if (rawDepth <= 1e-5)
                         return half4(scene.rgb, 1);
@@ -81,7 +63,7 @@ Shader "Hidden/Chisel/Source/Fog"
                 float3 fog = _SourceFogColor.rgb;
                 if (_SourceFogParams.w > 0.5)
                 {
-                    // 0.5 * dot(forward, dirPrimary) + 0.5, on the gamma values, as GetFogColor does it
+                    // As GetFogColor, on the gamma values
                     float3 forward = -normalize(UNITY_MATRIX_V[2].xyz);
                     float factor = 0.5 * dot(forward, _SourceFogDirection.xyz) + 0.5;
                     fog = lerp(_SourceFogColorSecondary.rgb, _SourceFogColor.rgb, factor);

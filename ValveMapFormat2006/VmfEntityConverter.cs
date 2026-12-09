@@ -41,17 +41,11 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         private const float lightBrightnessScalar = 0.005f;
 
         /// <summary>
-        /// What an imported light_point or light_spot casts. NOT shadows: their shadowing comes from the
-        /// bake, which is where Source's came from too.
+        /// Shadows of imported point and spot lights: none, as in Source their shadows come from the bake.
         /// </summary>
         /// <remarks>
-        /// A Source level has hundreds of lights because VRAD baked them - the engine cast realtime shadows from only a
-        /// handful. URP's additional-light shadow atlas has a fixed size and cannot hold that many shadow maps: it
-        /// downscales and drops them, and warns every frame.
-        /// <para>
-        /// The sun keeps its shadows: light_environment is one directional light, it is what actually
-        /// reads as sunlight, and a directional light costs cascades rather than atlas slices.
-        /// </para>
+        /// URP's shadow atlas can't hold the hundreds of lights a Source level has. light_environment keeps its
+        /// shadows, since a directional light uses cascades rather than the atlas.
         /// </remarks>
         private const LightShadows kImportedLightShadows = LightShadows.None;
 
@@ -72,28 +66,25 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             ResetSpriteCaches();
             VmfModelCollision.ResetCaches();
 
-            // How long each class of entity took, said with the entities' time
+            // Import time per entity class, for the log
             var classTimes = new EntityClassTimes();
 
-            // The sprites' materials, written together first (SpriteMaterialRequests); the sprites then find them written
+            // The sprite materials, prepared together first
             classTimes.Start();
             gameResources.PrepareMaterials(SpriteMaterialRequests(world));
             classTimes.End("(sprite materials)");
 
-            // The meshes and Material Variants the effects make are written together when the entities are done
-            // (VmfEffectAssets.Together), rather than one refresh each
+            // Effect meshes and Material Variants are written together at the end
             using var effectAssets = VmfEffectAssets.Together();
 
-            // A rope ends at the entity its NextKey names, which the per-entity loop below can't resolve, so ropes get a
-            // pass of their own.
+            // Ropes need to look up their NextKey entity, so they get a pass of their own
             classTimes.Start();
             ImportRopes(gameResources, parent, world);
             classTimes.End("(ropes)");
 
-            // Built on the first decal that needs it, since only overlays name brush faces.
+            // Built on first use, since only overlays name brush faces
             VmfDecalConverter.SideIndex decalSides = null;
-            // The decals, drawn after the loop on the brushes the world import built (VmfChiselDecals.CreateAll), so their
-            // materials are written together
+            // Created after the loop (VmfChiselDecals.CreateAll), so their materials are written together
             List<VmfDecal> decals = null;
 
             // iterate through all entities.
@@ -105,20 +96,19 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                 VmfEntity entity = world.Entities[e];
                 classTimes.Start();
 
-                // Every class with an import of its own is one HasAnImportOfItsOwn names, and every other class reaches the
-                // default: a model, as ModelRequests asks for it before the entities are imported
+                // Classes without their own import are imported as a model (default case)
                 switch (HasAnImportOfItsOwn(entity.ClassName) ? entity.ClassName : null)
                 {
-                    // Compile-time include expanded by ImporterContextMenu.ImportInstances.
+                    // Expanded by ImporterContextMenu.ImportInstances
                     case "func_instance":
                         break;
 
-                    // Handled by ImportRopes above, which has to look up the entities they end at.
+                    // Handled by ImportRopes
                     case "move_rope":
                     case "keyframe_rope":
                         break;
 
-                    // Lights, as ImportLight makes them (and ReimportLights makes them again)
+                    // Also rebuilt by ReimportLights
                     case "light_environment":
                     case "light":
                     case "light_spot":
@@ -126,8 +116,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                         break;
 
 					// https://developer.valvesoftware.com/wiki/Sky_camera
-					// sky_camera places the 3D skybox: the miniature of the far scenery that the level is drawn over, as its
-					// sky. SourceSkyCamera draws it for every camera, the Scene views included.
+					// sky_camera places the 3D skybox, drawn behind the level by SourceSkyCamera for every camera
 					case "sky_camera":
 					{
 						if (!TryGetEntityOrigin(entity, out Vector3 origin))
@@ -140,14 +129,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						sky.scale = (entity.TryGetProperty("scale", out float scale) && scale > 0) ? scale : 16;
 						sky.level = parent;
 						sky.nearClipPlane = 2 * SourceEngineUnits.VmfInvMeters;
-						// use_angles does NOT turn the sky view, and nothing here should make it: sky3dparams_t gives the client
-						// only scale, origin, area and fog (playernet_vars.h:89), and CSkyCamera reads use_angles for exactly what
-						// CFogController::Activate reads it for - the fog's primary direction, AngleVectors(GetAbsAngles()) negated
-						// (SkyCamera.cpp:49, fogcontroller.cpp:119).
-						//
-						// The 3D skybox is fogged with sky_camera's OWN fog, not the level's, and its distances are divided by
-						// the scale because the miniature is that many times smaller (CSkyboxView::Enable3dSkyboxFog). Read
-						// divides them, so what is stored is what this view is drawn with.
+						// use_angles only sets the fog direction, not the sky view (SkyCamera.cpp, fogcontroller.cpp).
+						// The skybox uses sky_camera's own fog, with distances divided by the scale
+						// (CSkyboxView::Enable3dSkyboxFog).
 #if COM_UNITY_RENDER_PIPELINES_UNIVERSAL
 						var skyFog = VmfFogControllers.Read(entity, sky.scale);
 						sky.fogEnabled        = skyFog.Enabled;
@@ -162,8 +146,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						break;
 					}
 
-                    // Decals are imported as data (VmfDecal) and drawn by Chisel decals (VmfChiselDecals). With
-                    // the optional decals package installed, infodecal keeps its own case further down.
+                    // Drawn by Chisel decals (VmfChiselDecals). With the optional decals package, infodecal is
+                    // handled further down.
 #if !COM_AETERNUMGAMES_CHISEL_DECALS
                     case "infodecal":
 #endif
@@ -176,13 +160,10 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                     }
 
 					// https://developer.valvesoftware.com/wiki/Env_sprite
-					// env_sprite is the camera-facing glow quad the maps hang on light fixtures,
-					// warning lamps, screens and anything else meant to bloom.
+					// env_sprite: a camera-facing glow quad
 					case "env_sprite":
 					{
-						// The "model" key on a sprite is a material, not a model. It is written
-						// either as a .vmt or as a legacy .spr reference, which Source resolves to
-						// the .vmt of the same name - ImportSPR handles both spellings.
+						// "model" is a material, as a .vmt or a legacy .spr; ImportSPR handles both
 						if (!entity.TryGetProperty("model", out string spriteName) || string.IsNullOrEmpty(spriteName))
 							break;
 
@@ -204,10 +185,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						if (TryGetEntityOrigin(entity, out Vector3 origin))
 							go.transform.position = origin;
 
-						// A sprite is sized in texture pixels: "scale" is a multiplier on the
-						// material's own dimensions, so a 128x128 glow at scale 1.2 covers 153.6
-						// Source units. The billboard always faces the camera, so its rotation is
-						// the camera's business and "angles" is not read.
+						// "scale" multiplies the texture size in pixels; "angles" is unused since the
+						// billboard faces the camera
 						if (!entity.TryGetProperty("scale", out float spriteScale))
 							spriteScale = 1.0f;
 
@@ -221,7 +200,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 															  spriteSize.y * spriteScale * SourceEngineUnits.VmfInvMeters,
 															  1.0f);
 
-						// "rendercolor" tints the shared glow material and "renderamt" dims it.
+						// "rendercolor" tints the material and "renderamt" dims it
 						if (!entity.TryGetProperty("rendercolor", out VmfVector3 renderColor))
 							renderColor = new(255, 255, 255);
 						if (!entity.TryGetProperty("renderamt", out float renderAmount))
@@ -236,26 +215,22 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 						var spriteRenderer = go.AddComponent<MeshRenderer>();
 						spriteRenderer.sharedMaterial = GetTintedSpriteMaterial(spriteMaterial, tint);
-						// An additive glow neither casts nor receives anything.
 						spriteRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 						spriteRenderer.receiveShadows = false;
 						spriteRenderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
 						spriteRenderer.reflectionProbeUsage = UnityEngine.Rendering.ReflectionProbeUsage.Off;
 
-						// Spawnflag 1 is "Start on". A sprite whose spawnflags lack it starts invisible
-						// and waits to be triggered; a sprite that omits the key is decoration and stays on.
+						// Spawnflag 1 is "Start on"; a sprite without spawnflags stays on
 						var startsOn = !entity.TryGetProperty("spawnflags", out int spawnFlags) || (spawnFlags & 1) != 0;
 
-						// Hidden in Hammer means hidden from the compiler too, so it is imported
-						// but inactive.
+						// vbsp skips hidden entities
 						go.SetActive(startsOn && !entity.IsHidden);
 						break;
 					}
 
 					// https://developer.valvesoftware.com/wiki/Env_lightglow
-					// env_lightglow is glare laid over a light source. It reacts to the viewer: it fades in
-					// with distance, can be visible from the front only, and hides while the small sphere
-					// around it (GlowProxySize) is out of sight.
+					// env_lightglow: glare over a light that fades with distance, can be front-only, and
+					// hides while its GlowProxySize sphere is occluded
 					case "env_lightglow":
 					{
 						if (!TryGetEntityOrigin(entity, out Vector3 origin))
@@ -266,7 +241,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						if (glowShader == null || glowTexture == null)
 							break;
 
-						// The FGD's defaults, for anything a mapper left out.
+						// The FGD's defaults
 						if (!entity.TryGetProperty("HorizontalGlowSize", out float horizontalSize)) horizontalSize = 30;
 						if (!entity.TryGetProperty("VerticalGlowSize", out float verticalSize)) verticalSize = 30;
 						if (!entity.TryGetProperty("MinDist", out float minDist)) minDist = 500;
@@ -281,14 +256,14 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						go.transform.position = origin;
 						go.transform.rotation = Quaternion.LookRotation(GetEntityForward(entity));
 
-						// The two sizes are how far the glow reaches either side of its centre.
+						// The sizes are half extents
 						var width  = 2 * horizontalSize * SourceEngineUnits.VmfInvMeters;
 						var height = 2 * verticalSize * SourceEngineUnits.VmfInvMeters;
 						go.transform.localScale = new Vector3(width, height, Mathf.Max(width, height));
 
 						go.AddComponent<MeshFilter>().sharedMesh = GetBillboardQuad();
 
-						// Spawnflag 1 is "Visible only from front".
+						// Spawnflag 1 is "Visible only from front"
 						var frontOnly = entity.TryGetProperty("spawnflags", out int glowFlags) && (glowFlags & 1) != 0;
 						ConfigureEffectRenderer(go.AddComponent<MeshRenderer>()).sharedMaterial =
 							GetGlowMaterial(glowShader, kLightGlowMaterialName, glowTexture, GetRenderColor(entity), glowColorScale,
@@ -296,15 +271,14 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 											proxySize * SourceEngineUnits.VmfInvMeters,
 											frontOnly ? 1000.0f : 0.0f);
 
-						// Hidden in Hammer means hidden from the compiler too, so it is imported but inactive.
+						// vbsp skips hidden entities
 						go.SetActive(!entity.IsHidden);
 						break;
 					}
 
 					// https://developer.valvesoftware.com/wiki/Point_spotlight
-					// point_spotlight is the visible shaft of a spotlight: a beam from its lamp and a halo at
-					// it. Its dynamic light is not imported: the light comes from the light_spot placed with
-					// it, so this is only what makes it look volumetric.
+					// point_spotlight: a beam and a halo. Its dynamic light isn't imported; the light comes
+					// from the light_spot placed with it.
 					case "point_spotlight":
 					{
 						if (!TryGetEntityOrigin(entity, out Vector3 origin))
@@ -332,8 +306,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 						var beam = new GameObject("Beam");
 						beam.transform.SetParent(go.transform, false);
-						// x is the width and z the length. y only sizes the bounds, which the beam can swing
-						// into as it turns to face the camera.
+						// x is the width, z the length; y sizes the bounds for the camera-facing rotation
 						var beamWidthMeters = beamWidth * SourceEngineUnits.VmfInvMeters;
 						beam.transform.localScale = new Vector3(beamWidthMeters, beamWidthMeters, beamLength * SourceEngineUnits.VmfInvMeters);
 						beam.AddComponent<MeshFilter>().sharedMesh = GetBeamStrip();
@@ -345,8 +318,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						var haloSize = 2 * kSpotlightHaloScale * SourceEngineUnits.VmfInvMeters;
 						halo.transform.localScale = new Vector3(haloSize, haloSize, haloSize);
 						halo.AddComponent<MeshFilter>().sharedMesh = GetBillboardQuad();
-						// Only seen when looking into the lamp: the halo fades by twice the dot product of
-						// the beam and the direction to the viewer.
+						// The halo fades by twice the dot product of the beam and the view direction
 						ConfigureEffectRenderer(halo.AddComponent<MeshRenderer>()).sharedMaterial =
 							GetGlowMaterial(glowShader, kSpotlightHaloMaterialName, haloTexture, beamColor, beamIntensity, Vector3.zero,
 											kSpotlightHaloProxySize * SourceEngineUnits.VmfInvMeters, 2.0f);
@@ -357,8 +329,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						break;
 					}
 
-					// env_lensflare: up to twenty screen-space elements around a light (VmfLensFlare), drawn by
-					// the LensFlare shader the way the game's client draws them.
+					// env_lensflare: up to twenty screen-space elements around a light (VmfLensFlare)
 					case "env_lensflare":
 					{
 						if (!TryGetEntityOrigin(entity, out Vector3 origin))
@@ -377,9 +348,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 							materials[i] = VmfEffectAssets.GetBaseMaterial(textures[i], texture, flareShader, "lens flare");
 						}
 
-						// FlareType 1 is a sun flare: the entity's angles are the sun's, as light_environment's, and the flare
-						// stands wherever the camera looks toward the sun from. The client negates the pitch and places the sun
-						// against that direction.
+						// FlareType 1 is a sun flare: the angles are the sun's direction, with the pitch negated as
+						// for light_environment
 						var sunFlare = entity.GetInteger("FlareType") == 1;
 						var attenuation = entity.GetFloat("FlareAttenuation") * SourceEngineUnits.VmfInvMeters;
 						if (!entity.TryGetProperty("GlowProxySize", out float proxySize))
@@ -402,13 +372,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						go.AddComponent<MeshFilter>().sharedMesh = mesh;
 						ConfigureEffectRenderer(go.AddComponent<MeshRenderer>()).sharedMaterials = materials;
 
-						// Spawnflag 1 is "Start on"; the game reads a missing key as 0.
+						// Spawnflag 1 is "Start on"; a missing key is 0
 						go.SetActive((entity.GetInteger("spawnflags") & 1) != 0 && !entity.IsHidden);
 						break;
 					}
 
-					// Dust: particles that appear inside the entity's brushes and drift (VmfDustMotes). The brushes
-					// themselves draw nothing, as in the game.
+					// Particles inside the entity's brushes (VmfDustMotes); the brushes draw nothing
 					case "func_dustmotes":
 					case "func_dustcloud":
 					{
@@ -447,8 +416,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 						}
 						if (TryGetModelOf(gameResources, entity, out var model, out var fromClassDefinition))
                         {
-                            // The skin picks the model's material set, such as a lamp's off and on states.
-                            // A missing key is skin 0, as in the game.
+                            // The skin selects the model's material set; a missing key is skin 0
 							GameObject prefab;
 							try
 							{
@@ -470,12 +438,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                             if (!go)
                                 break;
 
-                            // An FGD "studio()" model is used for two different things: the real
-                            // model for NPCs, items and weapons, and a Hammer-only placeholder for
-                            // logic and helper entities (info_node, scripted_sequence, the rope
-                            // keyframes, ...). The latter live under models/editor and are never
-                            // visible in game, so keep them out of Props and import them inactive
-                            // rather than scattering gizmos through the scene.
+                            // An FGD "studio()" model is either the real model (NPCs, items, weapons) or
+                            // a Hammer-only placeholder under models/editor, which is imported inactive
+                            // outside Props.
                             var isEditorPlaceholder = fromClassDefinition && IsEditorOnlyModel(model);
                             go.transform.parent = isEditorPlaceholder
                                                 ? GetEditorHelpersGroupOrCreate(parent)
@@ -500,14 +465,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                                                                                     new Vector3(angles.X, angles.Y, angles.Z),
 																					new Vector3(position.X, position.Y, position.Z), SourceEntity.Model);
 
-							// The model carries each collision set the game makes of it; the entity decides which it collides with.
+							// The entity selects which of the model's collision sets it uses
 							ModelCollision.Use(go, VmfModelCollision.ChooseSet(gameResources, entity, model));
 							// Clips only stop some movers, which are told apart by their layer
 							VmfCollisionLayers.PlaceOnMoverLayer(go, gameResources.EntityClasses, entity.ClassName);
 
-							// Only the Hammer-only helpers are inactive. NPCs, items and weapons
-							// render in game and stay active - unless the mapper hid the entity, in
-							// which case the compiler drops it and it is not in the game either.
+							// Editor placeholders and hidden entities are imported inactive
 							if (isEditorPlaceholder || entity.IsHidden)
 								go.SetActive(false);
                         }
@@ -584,7 +547,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
             effectAssets.Dispose();
             classTimes.End("(effect assets written)");
 
-            // The loop touches no Chisel model or brush, so the decals are drawn as they would have been inside it
+            // Safe after the loop, which doesn't change any Chisel model or brush
             VmfChiselDecals chiselDecals = null;
             if (decals != null)
             {
@@ -663,8 +626,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                 light.lightmapBakeType = LightmapBakeType.Mixed;
 #endif
                 light.shadows = entity.GetFloat("SunSpreadAngle") > 0 ? LightShadows.Soft : LightShadows.Hard;
-                // VRAD lights with the sun's brightness as it is: it has no falloff. A missing key is
-                // the FGD's "255 255 255 200".
+                // The sun has no falloff; a missing key is the FGD's "255 255 255 200"
                 if (!TryGetEffectiveLight(entity, out var environmentLight))
                     environmentLight = new VmfVector4(255, 255, 255, 200);
                 ConvertLightColor(environmentLight, out var lightColor, out var lightBrightness);
@@ -711,10 +673,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
                 Light light = go.AddComponent<Light>();
                 light.type = LightType.Point;
 #if UNITY_EDITOR
-                // Source's ordinary point lights are static, but making them bake-only leaves an
-                // imported map almost black until Unity has produced valid lightmaps. Mixed keeps
-                // their direct light visible immediately and still lets a bake add the indirect
-                // contribution, matching the spot-light import below.
+                // Mixed rather than baked, so direct light shows before a bake; the bake adds indirect light
                 light.lightmapBakeType = LightmapBakeType.Mixed;
 #endif
 				light.shadows = kImportedLightShadows;
@@ -740,7 +699,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				// set the object position & rotation:
 				SourceEngineUnits.SetUnityTransformWithValveCoordinates(light.transform, new Vector3(angles.X, angles.Y, angles.Z), new Vector3(position.X, position.Y, position.Z), SourceEntity.Light);
 
-				// Hidden in Hammer means hidden from the compiler too, so it is imported but inactive.
+				// vbsp skips hidden entities
 				go.SetActive(!entity.IsHidden);
 				break;
             }
@@ -783,7 +742,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 				// set the object position & rotation:
 				SourceEngineUnits.SetUnityTransformWithValveCoordinates(light.transform,new Vector3(angles.X, angles.Y, angles.Z), new Vector3(position.X, position.Y, position.Z), SourceEntity.Light);
-				// Hidden in Hammer means hidden from the compiler too, so it is imported but inactive.
+				// vbsp skips hidden entities
 				go.SetActive(!entity.IsHidden);
 				break;
 			}
@@ -792,14 +751,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Replaces the lights of a map imported earlier with lights made from its VMF again, and leaves the rest
-		/// of the map alone: for trying the light conversion on a map without importing all of it again.
+		/// Rebuilds only the lights of an imported map from its VMF.
 		/// </summary>
 		/// <param name="parent">The map's root.</param>
 		/// <returns>How many lights were replaced.</returns>
 		public static int ReimportLights(Transform parent, VmfWorld world)
 		{
-			// Only the lights: the group holds other things as well
+			// The group holds other objects too
 			var group = GetLightingGroupOrCreate(parent);
 			var removed = 0;
 			for (int i = group.childCount - 1; i >= 0; i--)
@@ -883,10 +841,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
         }
 #endif
 		/// <summary>
-		/// Whether a model is one of Hammer's editor placeholders (ground_node, playerstart,
-		/// scriptedsequence, the axis helpers, ...). Source games keep them under models/editor
-		/// and never render them in game - they exist so logic entities are selectable in the
-		/// editor - so importing them visibly would scatter gizmos through the scene.
+		/// Whether a model is one of Hammer's editor placeholders under models/editor, which are
+		/// never rendered in game.
 		/// </summary>
 		private static bool IsEditorOnlyModel(string modelPath)
 		{
@@ -909,9 +865,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		static readonly HashSet<string> s_ReportedMissingClassModels = new();
 
 		/// <summary>
-		/// The classes Import has an import of its own for: everything else is imported as a model, when it has one
-		/// (<see cref="TryGetModelOf"/>). Import's switch dispatches on this, so <see cref="ModelRequests"/> - which asks
-		/// for the models before the entities are imported - and the import cannot disagree about which entities those are.
+		/// The classes with a dedicated import; others are imported as a model (<see cref="TryGetModelOf"/>). Shared by
+		/// Import and <see cref="ModelRequests"/> so they agree.
 		/// </summary>
 		public static bool HasAnImportOfItsOwn(string className)
 		{
@@ -940,9 +895,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The model an entity is imported as: its "model" key, or for NPCs, items and weapons, which carry none - in Source
-		/// the model comes from the entity class - the one the game's own entity definitions give its class, which is where
-		/// that mapping actually lives.
+		/// The model for an entity: its "model" key, or else the model the game's FGD gives its class (NPCs, items,
+		/// weapons).
 		/// </summary>
 		internal static bool TryGetModelOf(GameResources gameResources, VmfEntity entity, out string model, out bool fromClassDefinition)
 		{
@@ -953,8 +907,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The model and skin of every entity of the world that Import imports as a model, in its order: what
-		/// GameResources.PrepareModels takes, so that their materials are written together before the entities are imported.
+		/// The model and skin of every entity imported as a model, in import order, for GameResources.PrepareModels.
 		/// </summary>
 		public static List<(string model, int skin)> ModelRequests(GameResources gameResources, VmfWorld world)
 		{
@@ -970,9 +923,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The material of every sprite of the world (env_sprite's "model"), as its import asks for it (GameResources.ImportSPR):
-		/// what GameResources.PrepareMaterials takes, so they are written together before the entities are imported - one
-		/// refresh between them, where each sprite asking for its own took one, and its texture another.
+		/// The material of every env_sprite, for GameResources.PrepareMaterials, so they are written together.
 		/// </summary>
 		public static List<(string entryName, bool isSprite, bool brushFace)> SpriteMaterialRequests(VmfWorld world)
 		{
@@ -981,7 +932,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				return requests;
 			foreach (var entity in world.Entities)
 			{
-				// Import's switch takes a class with an import of its own by its name, as written
+				// Case-sensitive, as in Import's switch
 				if (entity.ClassName == "env_sprite" && entity.TryGetProperty("model", out string spriteName) && !string.IsNullOrEmpty(spriteName))
 					requests.Add((GameResources.SpriteMaterialName(spriteName), true, false));
 			}
@@ -994,8 +945,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			if (!string.IsNullOrEmpty(modelPath))
 				return true;
 
-			// Plenty of classes legitimately have no model (logic entities, triggers, ...), so
-			// only mention the ones that look like they should.
+			// Only warn for classes that should have a model
 			if ((className.StartsWith("npc_", System.StringComparison.OrdinalIgnoreCase) ||
 				 className.StartsWith("item_", System.StringComparison.OrdinalIgnoreCase) ||
 				 className.StartsWith("weapon_", System.StringComparison.OrdinalIgnoreCase)) &&
@@ -1005,17 +955,11 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Ropes, cables and hanging wires: one for every rope entity that draws one, built as the game builds it (see
-		/// <see cref="VmfRope"/>). The entities name each other through NextKey, which the per-entity loop can't resolve,
-		/// so they get a pass of their own.
+		/// Imports ropes (<see cref="VmfRope"/>) in a separate pass, since they look up their NextKey entities.
 		/// <para>
-		/// The game draws a rope as a strip that turns to face the camera, and decides its width in SCREEN space so a
-		/// distant cable holds a line instead of breaking into dots (c_rope.cpp, ShouldUseFakeAA). A LineRenderer
-		/// cannot express that - its width is world-space and baked into quads on the CPU, for one camera - so the
-		/// strip is built by <see cref="VmfRopeMesh"/> with both vertices of a pair on the centre line, and
-		/// Chisel/Source/Cable turns it to face the camera and gives it its width. The texture runs along the rope
-		/// in V, a fixed step per drawn point, which the mesh lays out in U, so the shader samples the two
-		/// coordinates the other way around.
+		/// Source keeps distant ropes at least a pixel wide (ShouldUseFakeAA in c_rope.cpp), which a LineRenderer
+		/// can't do. <see cref="VmfRopeMesh"/> puts both vertices of a pair on the centre line, and the
+		/// Chisel/Source/Cable shader expands them to face the camera.
 		/// </para>
 		/// </summary>
 		private static void ImportRopes(GameResources gameResources, Transform parent, VmfWorld world)
@@ -1031,15 +975,14 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				var settings = VmfRope.SettingsOf(link.Rope);
 				var start = VmfRope.OriginOf(link.Rope);
 				var hasEnd = link.End != null;
-				// A dangling rope without an end starts out toward the world origin: nothing ever sets the end point the
-				// client spreads its nodes toward.
+				// A dangling rope without an end starts out toward the world origin, as in Source
 				var end = hasEnd ? VmfRope.OriginOf(link.End) : Vector3.zero;
 				var ropeLength = VmfRope.RopeLength(start, end, hasEnd);
 				var springLength = VmfRope.SpringLength(ropeLength, settings.Slack, settings.Nodes);
 				var nodes = VmfRope.Settle(start, end, springLength, settings.Nodes, lockEnd: !settings.Dangling);
 				var points = VmfRope.RenderPoints(nodes, settings.Subdivisions, settings.Barbed);
 
-				// A dangling rope with no length left collapses onto its start, where there is nothing to draw
+				// Skip ropes that collapse to a point
 				var extent = 0.0f;
 				for (int i = 1; i < points.Length; i++)
 					extent = Mathf.Max(extent, (points[i] - points[0]).sqrMagnitude);
@@ -1054,14 +997,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				ropeObject.SetActive(false);
 				ropeObject.transform.parent = GetRopesGroupOrCreate(parent);
 
-				// The rope sits at its first point rather than at the origin: a mesh lives in its object's own space,
-				// and a cable a kilometre out would otherwise carry that kilometre in every vertex.
+				// Positioned at its first point, for vertex precision
 				ropeObject.transform.position = positions[0];
 				var local = new Vector3[positions.Length];
 				for (int i = 0; i < positions.Length; i++)
 					local[i] = ropeObject.transform.InverseTransformPoint(positions[i]);
 
-				// Negative: textures are imported upside down, and texture coordinates turned with them
+				// Negative, because textures are imported flipped vertically
 				var textureHeight = RopeTextureHeight(gameResources, settings.Material, textureHeights);
 				var mesh = VmfRopeMesh.Build(local,
 											 settings.Width * SourceEngineUnits.VmfInvMeters * 0.5f,
@@ -1073,15 +1015,14 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 				var ropeRenderer = ropeObject.AddComponent<MeshRenderer>();
 				ropeRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-				// A rope is drawn at a width that depends on the camera, so there is no one shape for a lightmapper to
-				// bake; Source lights a rope from its nodes rather than from a map anyway
+				// Probes rather than lightmaps, since the shape depends on the camera
 				ropeRenderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.BlendProbes;
 
 				var material = gameResources.ImportVMT(settings.Material);
 				if (material != null)
 					ropeRenderer.sharedMaterial = material;
 
-				// Hidden in Hammer means hidden from the compiler too, so it is imported but inactive
+				// vbsp skips hidden entities
 				ropeObject.SetActive(!link.Rope.IsHidden);
 				created++;
 			}
@@ -1090,9 +1031,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The height of a rope material's base texture, in texels, which the texture's step along the rope is a fraction
-		/// of (C_RopeKeyframe::FinishInit reads GetMappingHeight). The VTF says, whether or not the texture is imported yet.
-		/// A material that can't be found gets 1; the game would draw it with its error material and that one's height.
+		/// The height in texels of a rope material's base texture, read from the VTF (GetMappingHeight in
+		/// C_RopeKeyframe::FinishInit). 1 when the material can't be found.
 		/// </summary>
 		private static int RopeTextureHeight(GameResources gameResources, string material, Dictionary<string, int> cache)
 		{
@@ -1126,9 +1066,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// The unit quad every sprite billboard is drawn with.
 		/// </summary>
 		/// <remarks>
-		/// Unity's built-in quad is already a 1x1 centred on the origin, which is exactly the shape
-		/// the camera-aligned shader expects, and being a real asset it costs the scene nothing to
-		/// point every sprite at it.
+		/// Unity's built-in quad, a 1x1 centred on the origin.
 		/// </remarks>
 		private static Mesh spriteQuad;
 
@@ -1141,9 +1079,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			if (spriteQuad != null)
 				return spriteQuad;
 
-			// Built-in resources are looked up by file name, so a rename in some future Unity would
-			// take every sprite in the map with it. Building the quad is cheap enough that it is
-			// not worth letting that happen silently.
+			// Fallback in case the built-in resource is ever renamed
 			spriteQuad = new Mesh
 			{
 				name      = "Sprite Quad",
@@ -1161,9 +1097,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// Tinted variants of the imported sprite materials, keyed on the tint.
 		/// </summary>
 		/// <remarks>
-		/// A map points thousands of sprites at a handful of glow materials and then tints each one
-		/// with its own rendercolor/renderamt. Those two are all that varies, so a variant per
-		/// distinct tint is enough.
+		/// Sprites share a few materials and differ only by rendercolor and renderamt.
 		/// </remarks>
 		private static readonly Dictionary<(Material material, Color32 tint), Material> tintedSpriteMaterials = new();
 
@@ -1172,15 +1106,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			if (tintedSpriteMaterials.TryGetValue((material, tint), out var tinted))
 				return tinted;
 
-			// An untinted sprite can use the shared material as it is. A tinted one gets a variant of it, an asset beside
-			// it that every sprite and map with the same tint shares (VmfEffectAssets).
+			// Tinted sprites get a shared Material Variant (VmfEffectAssets)
 			if (tint.r == 255 && tint.g == 255 && tint.b == 255 && tint.a == 255)
 				tinted = material;
 			else
 			{
-				// Declared as a Color, so Unity converts it to linear for us - a Source rendercolor
-				// is written in gamma space, like every other colour in the format. The alpha is
-				// the brightness and must NOT be converted, which is also what Unity does with it.
+				// A Color property, so Unity converts the gamma-space RGB to linear and leaves alpha alone
 				tinted = VmfEffectAssets.GetMaterialVariant(material, $"{tint.r} {tint.g} {tint.b} {tint.a}",
 															variant => variant.SetColor(SpriteTintColor, tint)) ?? material;
 			}
@@ -1192,7 +1123,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		private static readonly int SpriteTintColor = Shader.PropertyToID("_TintColor");
 
 		/// <summary>
-		/// Pixel dimensions per sprite material, which is what a sprite's "scale" multiplies.
+		/// Pixel dimensions per sprite material.
 		/// </summary>
 		private static readonly Dictionary<string, Vector2Int> spriteTextureSizes = new();
 
@@ -1200,10 +1131,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// The size, in texture pixels, that a sprite's "scale" is a multiplier on.
 		/// </summary>
 		/// <remarks>
-		/// Not read off the imported Material: the texture asset behind it does not necessarily exist yet
-		/// when the entities are converted, and a guessed size would be off by the factor between the guess
-		/// and the real texture. The VTF header in the game files is there either way, so that is asked,
-		/// and the Material only when it does have a texture to offer.
+		/// From the material's texture if it exists yet, otherwise from the VTF header.
 		/// </remarks>
 		private static bool TryGetSpriteTextureSize(GameResources gameResources, Material spriteMaterial, string spriteName, out Vector2Int size)
 		{
@@ -1228,12 +1156,11 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return size.x > 0 && size.y > 0;
 		}
 
-		/// <summary>Lets go of what the last import cached (ImporterContextMenu.ImportMap, when it ends).</summary>
+		/// <summary>Releases the caches of the last import.</summary>
 		public static void ReleaseImportCaches() => ResetSpriteCaches();
 
 		/// <summary>
-		/// Clears the per-import caches. The effect materials and meshes are assets (VmfEffectAssets), and one can be
-		/// deleted between imports, so each import looks them up again.
+		/// Clears the per-import caches, since effect assets can be deleted between imports.
 		/// </summary>
 		private static void ResetSpriteCaches()
 		{
@@ -1250,10 +1177,10 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 		#region Light glows and spotlights
 
-		// Neither entity names a material: the engine hard-codes one for each.
+		// Hard-coded materials
 		private const string kLightGlowMaterialName     = "sprites/light_glow02_add_noz"; // C_LightGlow
 		private const string kSpotlightBeamMaterialName = "sprites/glow_test02";         // CPointSpotlight's beam
-		private const string kSpotlightHaloMaterialName = "sprites/light_glow03";        // ... and its halo
+		private const string kSpotlightHaloMaterialName = "sprites/light_glow03";        // CPointSpotlight's halo
 
 		private const string kLightGlowShaderName     = "Chisel/Import/LightGlow";
 		private const string kSpotlightBeamShaderName = "Chisel/Import/SpotlightBeam";
@@ -1266,13 +1193,11 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// <summary>How far CPointSpotlight's halo reaches either side of the lamp, in Source units.</summary>
 		private const float kSpotlightHaloScale = 60.0f;
 
-		/// <summary>CPointSpotlight's beam brightness, out of 255. It is fixed - the entity's own
-		/// renderamt does not reach the beam.</summary>
+		/// <summary>CPointSpotlight's fixed beam brightness, out of 255; renderamt doesn't affect it.</summary>
 		private const float kSpotlightBeamBrightness = 64.0f;
 
-		/// <summary>Occlusion sphere for a spotlight's halo, in Source units. Source gives the halo no
-		/// query of its own, but the glow shader draws on top, and this small one is what keeps the halo
-		/// from showing through the walls around its lamp.</summary>
+		/// <summary>Occlusion sphere for a spotlight's halo, in Source units, so the halo doesn't show through
+		/// walls.</summary>
 		private const float kSpotlightHaloProxySize = 4.0f;
 
 		private static Shader lightGlowShader;
@@ -1297,20 +1222,17 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The quad glows are drawn with. The shader builds it facing the camera, so the mesh only gives
-		/// it a size - and the bounds culling goes by.
+		/// The quad for glows, which the shader turns to face the camera.
 		/// </summary>
 		/// <remarks>
-		/// The bounds are a unit deep rather than flat, and the caller scales that depth to the glow's
-		/// larger side: a glow turns to face the camera, and flat bounds seen edge-on would cull one that
-		/// is still on screen.
+		/// The bounds are a unit deep, so a camera-facing glow isn't culled when seen edge-on.
 		/// </remarks>
 		private static Mesh GetBillboardQuad()
 		{
 			if (billboardQuad != null)
 				return billboardQuad;
 
-			// An asset, which every glow in every map shares, rather than a mesh in each scene
+			// A shared asset
 			billboardQuad = VmfEffectAssets.GetMesh("billboard quad", () =>
 			{
 				var mesh = new Mesh
@@ -1343,7 +1265,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 										new Vector3(-0.5f, 0, 1), new Vector3(0.5f, 0, 1) },
 					triangles = new[] { 0, 2, 1, 2, 3, 1 }
 				};
-				// Turned about its axis, the strip can end up anywhere in the unit box around it.
+				// Rotated about its axis, the strip stays within the unit box
 				mesh.bounds = new Bounds(new Vector3(0, 0, 0.5f), Vector3.one);
 				return mesh;
 			});
@@ -1351,15 +1273,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The texture behind one of the engine's hard-coded effect materials, imported when it is not on
-		/// disk yet.
+		/// The $basetexture of a hard-coded effect material, imported as a colour texture when missing.
+		/// The effects use their own shaders, so only the texture is needed.
 		/// </summary>
-		/// <remarks>
-		/// Only the texture is wanted - these entities are drawn with shaders of their own, not with
-		/// whatever the VMT would turn into - but going through the VMT keeps the game's own choice of it.
-		/// It is the material's $basetexture, which the game reads as colour, so it is claimed as colour
-		/// like any texture a material samples that way (Texture2DImporter.MarkAsColor).
-		/// </remarks>
 		private static Texture2D GetEffectTexture(GameResources gameResources, string materialName)
 		{
 			if (effectTextures.TryGetValue(materialName, out var texture))
@@ -1367,7 +1283,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 			var vmt = gameResources.LoadVMT(materialName);
 			var textureName = (vmt != null && !string.IsNullOrEmpty(vmt.BaseTextureName)) ? vmt.BaseTextureName : materialName;
-			// Claimed as colour as it is imported, so a texture written now is imported once (MarkAsColor below finds it done)
+			// Claimed as colour on import, so a new texture is imported only once
 			var images = gameResources.ImportVTF(textureName, PackagePath.DefaultMaterialPaths, TextureClaim.AsColor);
 			texture = (images != null && images.Length > 0) ? images[0] : null;
 			if (texture == null)
@@ -1379,8 +1295,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// A glow material, shared by every glow that looks the same - maps place these by the dozen with
-		/// identical settings. It is a variant of the texture's glow material, and both are assets
+		/// A glow material shared by identical glows: a Material Variant of the texture's base glow material
 		/// (VmfEffectAssets).
 		/// </summary>
 		private static Material GetGlowMaterial(Shader shader, string materialName, Texture2D texture, Color32 tint, float intensity,
@@ -1405,7 +1320,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			return material;
 		}
 
-		/// <summary>A beam material: a variant of the texture's beam material, both assets (VmfEffectAssets).</summary>
+		/// <summary>A beam material: a Material Variant of the texture's base beam material (VmfEffectAssets).</summary>
 		private static Material GetBeamMaterial(Shader shader, string materialName, Texture2D texture, Color32 tint, float intensity)
 		{
 			var key = (texture, tint, intensity);
@@ -1425,7 +1340,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 		private static MeshRenderer ConfigureEffectRenderer(MeshRenderer meshRenderer)
 		{
-			// Additive light effects neither cast nor receive anything.
+			// Additive effects: no shadows or probes
 			meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 			meshRenderer.receiveShadows = false;
 			meshRenderer.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
@@ -1444,8 +1359,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 		/// <summary>The direction an entity's "angles" point it, in Unity's axes.</summary>
 		/// <remarks>
-		/// Source's AngleVectors, which point entities such as these go by. light_spot is the exception -
-		/// VRAD aims it with the pitch the other way round - which is why the light code does not use this.
+		/// Source's AngleVectors. Not for lights, which VRAD aims with the pitch inverted.
 		/// </remarks>
 		private static Vector3 GetEntityForward(VmfEntity entity)
 		{
@@ -1471,14 +1385,10 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		#region Light brightness
 
 		/// <summary>
-		/// The "_light" value a light is really compiled with, in the key's own terms: gamma-space
-		/// RGB in X/Y/Z and the brightness in W.
+		/// The "_light" value a light is compiled with: gamma-space RGB in X/Y/Z, brightness in W.
 		/// </summary>
 		/// <remarks>
-		/// An HDR compile reads "_lightHDR" in place of "_light"
-		/// whenever it holds a real value, then scales whichever of the two it took by
-		/// "_lightscaleHDR". The color conversion and the range both start from this, so the two
-		/// cannot disagree about how bright a light is.
+		/// An HDR compile uses "_lightHDR" when set, otherwise "_light", scaled by "_lightscaleHDR".
 		/// </remarks>
 		private static bool TryGetEffectiveLight(VmfEntity entity, out VmfVector4 light)
 		{
@@ -1488,30 +1398,24 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		private static bool TryGetEffectiveLight(VmfEntity entity, string ldrKey, string hdrKey, string hdrScaleKey,
 		                                         out VmfVector4 light)
 		{
-			// Hammer writes "-1 -1 -1 1" for "same as _light", but what VRAD actually tests for is a
-			// negative component, so "-1 -1 -1 0" means the same thing.
+			// Hammer writes "-1 -1 -1 1" for "same as _light"; VRAD tests for any negative component
 			if (!TryGetLightKey(entity, hdrKey, out light) || light.X < 0 || light.Y < 0 || light.Z < 0 || light.W < 0)
 			{
 				if (!TryGetLightKey(entity, ldrKey, out light))
 					return false;
 			}
 
-			// The brightness is a plain multiplier on the light, so the scale folds straight into it.
+			// The brightness is a multiplier, so the scale folds into it
 			if (entity.TryGetProperty(hdrScaleKey, out float scaleHDR))
 				light.W *= scaleHDR;
 			return true;
 		}
 
 		/// <summary>
-		/// Reads a "_light"-style key as RGB plus brightness, in the one-, three- and four-number
-		/// shapes VRAD accepts.
+		/// Reads a "_light"-style key as RGB plus brightness, from one (grey), three (RGB) or four numbers.
 		/// </summary>
 		/// <remarks>
-		/// VRAD takes one number as a grey and three as a color, and only scales by a fourth, so a
-		/// missing brightness is 255 - the value that leaves the color as it is. The parser types
-		/// those shapes as a number, a VmfVector3 and a VmfVector4, and TryGetProperty will not
-		/// convert between them. The vector returned is always a copy: the color conversion rewrites
-		/// it in place, and would otherwise rewrite the entity's own key along with it.
+		/// A missing brightness is 255. Returns a copy, since callers modify it.
 		/// </remarks>
 		private static bool TryGetLightKey(VmfEntity entity, string key, out VmfVector4 light)
 		{
@@ -1533,14 +1437,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		/// The Light.color and brightness of a light's effective "_light".
 		/// </summary>
 		/// <remarks>
-		/// VRAD lights with pow(color / 255, 2.2) x brightness / 255, where 1 is white. URP's lights take a
-		/// gamma-space color and a linear intensity, so the key's own color goes straight across, and the
-		/// brightness is the intensity: of a directional light as it is, and of a point or spot light at the
-		/// distance its falloff is relative to (<see cref="SetLightIntensityAndRange"/>).
+		/// VRAD lights with pow(color / 255, 2.2) x brightness / 255. URP lights take a gamma-space color and a
+		/// linear intensity, so the color is used as is and brightness / 255 becomes the intensity
+		/// (<see cref="SetLightIntensityAndRange"/> for point and spot lights).
 		/// </remarks>
 		private static void GetLightColor(VmfEntity entity, out Color color, out float brightness)
 		{
-			// Plain white at full brightness for a light that states no color at all.
+			// White at full brightness when no color is set
 			if (!TryGetEffectiveLight(entity, out VmfVector4 light))
 				light = new VmfVector4(255, 255, 255, 255);
 			ConvertLightColor(light, out color, out brightness);
@@ -1553,16 +1456,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// light_environment's sky ambient in linear colour, as VRAD reads it: pow(c / 255, 2.2) * 255, scaled by
-		/// brightness / 255 (LightForString in lightmap.cpp), normalised from VRAD's 0-255 intensities to Unity's 0-1.
+		/// light_environment's sky ambient in linear colour, as VRAD reads it (LightForString in lightmap.cpp),
+		/// normalised to 0-1.
 		/// </summary>
 		/// <remarks>
-		/// It is used at full strength because in Source all of its occlusion is geometric: VRAD emits it from the sky
-		/// and gathers it per sample by tracing a hemisphere of rays that have to reach a sky brush
-		/// (GatherSampleAmbientSkySSE, weighted by the fraction of each ray that does), so an interior with no view of
-		/// the sky receives none of it. Unity's flat ambient is the same light with NO occlusion until the scene is
-		/// baked, which is what the probe volumes the import sets up are for - before a bake it floods interiors,
-		/// after one the probes carry the occlusion Source gets from the ray traces.
+		/// Used at full strength: VRAD occludes it by tracing rays to the sky (GatherSampleAmbientSkySSE), which the
+		/// probe volume bake reproduces. Until the scene is baked, interiors are over-lit.
 		/// </remarks>
 		public static Color EnvironmentAmbientLinear(VmfVector4 light)
 		{
@@ -1576,23 +1475,20 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 
 		#region Light falloff
 
-		/// <summary>Linear brightness (1 is white) under which a light no longer shows: where its range ends.</summary>
+		/// <summary>Linear brightness (1 is white) at which a light's range ends.</summary>
 		/// <remarks>
-		/// URP fades a light out over the last part of its range. A light that reaches further costs more,
-		/// and leaks further where it casts no shadow: past URP's shadow budget (256 shadow slices, six for a
-		/// point light) only the nearest lights keep theirs.
+		/// A longer range costs more and, without shadows, leaks further.
 		/// </remarks>
 		private const float lightVisibleBrightness = 0.01f;
 
-		/// <summary>Range ceiling in Source units (~19.5 m): an unbounded range is a straight performance cost.</summary>
+		/// <summary>Range ceiling in Source units (~19.5 m), for performance.</summary>
 		private const float lightMaxRangeUnits = 1024.0f;
 
 		/// <summary>Range floor in Source units.</summary>
 		private const float lightMinRangeUnits = 32.0f;
 
 		/// <summary>
-		/// Gives a point or spot light the color, brightness and reach its Source light has as VRAD bakes it
-		/// (<see cref="VmfLightFalloff"/>).
+		/// Sets a point or spot light's color, intensity and range to match VRAD (<see cref="VmfLightFalloff"/>).
 		/// </summary>
 		private static void SetLightIntensityAndRange(VmfEntity entity, Light light)
 		{
@@ -1608,14 +1504,13 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				Distance             = entity.GetFloat("_distance"),
 			});
 
-			// Source's falloff as an inverse square over the distances the light reaches, in units^2. URP's
-			// intensity is in meters: I / d^2 at d meters is I * VmfMeters^2 / d^2 at d units.
+			// The falloff fitted as an inverse square in units^2, converted to meters for URP
 			var farthest = (falloff.EndFade > falloff.StartFade) ? falloff.EndFade : lightMaxRangeUnits;
 			var strength = falloff.FitInverseSquare(farthest);
 			light.color     = color;
 			light.intensity = brightness * strength * SourceEngineUnits.VmfInvMeters * SourceEngineUnits.VmfInvMeters;
 
-			// How far it shows, going by its brightest channel as the renderer sees it
+			// Range from the brightest linear channel
 			var linear = color.linear;
 			var brightest = Mathf.Max(linear.r, Mathf.Max(linear.g, linear.b)) * brightness;
 			var reach = falloff.Reach(brightest, strength, lightVisibleBrightness);
@@ -1625,11 +1520,9 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		#endregion
 
 		/// <summary>
-		/// A Source entity's angles as a Unity rotation, relative to the orientation angles of 0 give (Source's x, y, z are
-		/// Unity's x, z, y). Identity for angles of 0.
+		/// A Source entity's angles as a Unity rotation, relative to angles of 0. Identity for angles of 0.
 		/// <para>
-		/// NOT for turning the 3D skybox: sky3dparams_t has no angles and Source never turns the sky view. sky_camera's
-		/// use_angles is the fog's direction, as env_fog_controller's is (SkyCamera.cpp, fogcontroller.cpp).
+		/// Not for the 3D skybox, whose view Source never rotates.
 		/// </para>
 		/// </summary>
 		public static Quaternion SkyTurnOf(VmfVector3 angles)

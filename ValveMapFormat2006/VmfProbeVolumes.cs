@@ -9,29 +9,21 @@ using UnityEngine.Rendering;
 namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 {
 	/// <summary>
-	/// Sets an imported map up so its lighting can be baked into Adaptive Probe Volumes: a global probe volume, a
-	/// baking set for the scene, lighting settings that bake indirect light, and the models marked as taking part.
-	/// Nothing here bakes - that is Generate Lighting, and the user's to press.
+	/// Prepares an imported map for baking Adaptive Probe Volumes: a global probe volume, a baking set for the scene,
+	/// lighting settings that bake indirect light, and the models marked as contributing. Baking itself is left to
+	/// Generate Lighting.
 	/// </summary>
 	/// <remarks>
-	/// Source's lighting is baked, and a map imported without a bake has only its realtime lights and a flat ambient
-	/// stand-in: no bounce, and no occlusion of the sky. APV is what gives the port both back. It is probes rather
-	/// than lightmaps because Chisel's meshes are rebuilt whenever the level is edited, which would throw a lightmap
-	/// away every time, and because a map of this size wants far more lightmap than it can have (a single Chisel model
-	/// is one renderer, and Unity clamps a renderer's lightmap at 4096).
-	/// <para>
-	/// Which of a model's renderers take part is decided per renderer from the surfaces' flags, so a sky face - drawn,
-	/// but casting no shadows - is kept out of the bake and stops sealing the level in
-	/// (<see cref="Chisel.Core.SurfaceDestinationFlags.ExcludedFromGlobalIllumination"/>).
-	/// </para>
+	/// Probes rather than lightmaps, because Chisel rebuilds its meshes on every edit, and because a Chisel model is a
+	/// single renderer whose lightmap Unity clamps at 4096. Sky faces are excluded from the bake per renderer
+	/// (<see cref="Chisel.Core.SurfaceDestinationFlags.ExcludedFromGlobalIllumination"/>) so they don't seal the level.
 	/// </remarks>
 	public static class VmfProbeVolumes
 	{
 		public const string kProbeVolumeName = "Adaptive Probe Volume";
 
 		/// <summary>
-		/// Marks a model as taking part in the scene's baked lighting. Which of its renderers actually do is Chisel's
-		/// to decide from their surfaces; this only says the model itself is level geometry rather than a prop.
+		/// Marks a model as contributing to baked lighting. Chisel decides per renderer from the surfaces.
 		/// </summary>
 		public static void MarkModelInTheBakedLighting(GameObject modelGameObject)
 		{
@@ -44,7 +36,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Gives the imported map what a bake needs, and returns what it set up for the import log.
+		/// Sets up what a bake needs, and returns a description of the changes for the import log.
 		/// </summary>
 		public static string Setup(Transform mapRoot, string mapName)
 		{
@@ -52,8 +44,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				return null;
 			var changes = new List<string>();
 
-			// One global volume: the level is the interesting part of the scene, and APV's own dilation and virtual
-			// offset handle the empty space around it far better than hand-placed volumes would.
+			// One global volume; dilation and virtual offset handle the space around the level
 			if (mapRoot.Find(kProbeVolumeName) == null)
 			{
 				var volumeObject = new GameObject(kProbeVolumeName);
@@ -78,28 +69,15 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The scene's lighting settings: baked indirect light, no realtime GI. Mixed lights keep giving their direct
-		/// light in realtime, as Source's do, and the bake adds only what bounces - which is the part a port is
-		/// missing.
+		/// The scene's lighting settings: baked GI with Baked Indirect mixed lighting, no realtime GI. Mixed lights
+		/// stay realtime for direct light, and the bake adds the bounce.
 		/// </summary>
 		/// <remarks>
-		/// An existing LightingSettings asset is not assumed to be the user's choice: Unity assigns a default asset of its
-		/// own the first time anything touches lighting, and the defaults are wrong for this import in two ways.
-		/// <para>
-		/// bakedGI off means every Mixed light is forced to realtime and nothing bakes at all. And Shadowmask, rather
-		/// than Baked Indirect, is decided per light by FOUR occlusion channels: Unity hands them out and bakes every
-		/// light it cannot fit as FULLY baked, which contributes nothing in realtime. Two identical lights a few metres
-		/// apart can end up on opposite sides of that, and nothing in the Inspector says so: it is Light.bakingOutput,
-		/// which is not a serialized field.
-		/// </para>
-		/// <para>
-		/// So an existing asset is adopted rather than obeyed: the two settings the rest of the import depends on are
-		/// asserted, and what changed is reported. A SHARED asset is replaced rather than edited - the one Unity
-		/// creates lives outside the map's folder and other scenes may be using it, and correcting it in place would
-		/// change them too.
-		/// </para>
+		/// Unity's default settings don't work here: with bakedGI off nothing bakes, and Shadowmask only has four
+		/// occlusion channels, so lights that don't fit become fully baked and give no realtime light. The map gets its
+		/// own asset rather than editing a shared one, and every change is reported.
 		/// </remarks>
-		/// <param name="note">What this did, for the import log; null when the settings were already right.</param>
+		/// <param name="note">The changes for the import log; null when nothing changed.</param>
 		static LightingSettings EnsureLightingSettings(string mapName, out string note)
 		{
 			note = null;
@@ -113,8 +91,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			if (settings == null)
 			{
 				settings = new LightingSettings { name = mapName + " lighting" };
-				// Only on creation: which lightmapper to use is a machine question, not a correctness one, so an
-				// existing asset keeps whatever it was set to.
+				// Only on creation; an existing asset keeps its lightmapper
 				settings.lightmapper = LightingSettings.Lightmapper.ProgressiveGPU;
 				EnsureFolderOf(path);
 				AssetDatabase.CreateAsset(settings, path);
@@ -152,9 +129,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 			if (changes.Count == 0)
 				return settings;
 			note = $"lighting settings '{settings.name}' ({string.Join(", ", changes)})";
-			// Changing the mode invalidates how the last bake classified each light, and a light Unity decided to
-			// bake stays dark until that is cleared. Clearing it here would throw away a good bake on every
-			// re-import, so it is said rather than done.
+			// Lights classified by a bake under the old mode stay dark until the baked data is cleared. It isn't
+			// cleared here, so a re-import doesn't discard a good bake.
 			if (changes.Exists(change => change.StartsWith("mixed lighting")))
 				note += "; the previous bake classified lights under the old mode - "
 					  + "clear it with Lighting > Generate Lighting > Clear Baked Data or those lights stay dark";
@@ -162,8 +138,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// The baking set the scene's probe data goes into. A scene belongs to exactly one, so a scene that already
-		/// has one keeps it; a scene that has never been saved has no GUID to register and gets none until it is.
+		/// The scene's baking set. An existing one is kept; an unsaved scene has no GUID and gets none.
 		/// </summary>
 		static ProbeVolumeBakingSet EnsureBakingSet(string mapName, out string note)
 		{
@@ -181,9 +156,7 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				var found = AssetDatabase.LoadAssetAtPath<ProbeVolumeBakingSet>(AssetDatabase.GUIDToAssetPath(guid));
 				if (found == null || !found.sceneGUIDs.Contains(sceneGuid))
 					continue;
-				// The set that owns this scene is usually not one this importer made: Unity creates one as soon as a
-				// scene has a probe volume. Whoever made it, it is the set this map will be baked into, so it gets
-				// what a level built from solids needs - and the import log says so rather than changing it silently.
+				// Often created by Unity; configured anyway, and the change is logged
 				if (ConfigureForALevelBuiltFromSolids(found))
 				{
 					EditorUtility.SetDirty(found);
@@ -211,21 +184,12 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// Gives a baking set what a level built from solids needs. Returns whether it changed anything, so the caller
-		/// can say so; already correct, or no such setting on this Unity version, both return false.
+		/// Configures a baking set for a level built from solids. Returns whether anything changed.
 		/// </summary>
 		/// <remarks>
-		/// A level built from solids has probes sitting inside its walls, and those bake as invalid. Dilation is what
-		/// fills an invalid probe from its valid neighbours; without it the probe stays dead and every surface
-		/// sampling it renders black. Unity leaves dilation off by default, which is a reasonable default for a scene
-		/// of separate props in open space and the wrong one for a sealed level, where being inside geometry is the
-		/// normal case rather than a mistake. Virtual offset is on by default and does not cover it - it nudges a
-		/// probe out of geometry by searching only 0.2x the brick size, so it fails wherever the wall is thicker than
-		/// that.
-		/// <para>
-		/// Through <see cref="SerializedObject"/> because <c>ProbeVolumeBakingSet.settings</c> is internal to the
-		/// render pipeline's assembly - there is no public API for this.
-		/// </para>
+		/// Probes inside walls bake as invalid. Dilation fills them from valid neighbours, otherwise surfaces sampling
+		/// them render black; Unity leaves it off by default. Uses <see cref="SerializedObject"/> because
+		/// <c>ProbeVolumeBakingSet.settings</c> is internal.
 		/// </remarks>
 		public static bool ConfigureForALevelBuiltFromSolids(ProbeVolumeBakingSet set)
 		{
@@ -241,10 +205,6 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 				changed = true;
 			}
 
-			// How far virtual offset looks for somewhere a probe can see the world from, as a fraction of the brick
-			// size. Unity's 0.2 is 20 cm at the finest spacing - thinner than the walls of any level anyone builds,
-			// so a probe buried in one stays buried. The value has to exceed the level's wall thickness to do
-			// anything at all, which is a property of architecture rather than of a particular map.
 			var search = serialized.FindProperty("settings.virtualOffsetSettings.searchMultiplier");
 			if (search != null && search.floatValue < kSearchMultiplier)
 			{
@@ -258,9 +218,8 @@ namespace AeternumGames.Chisel.Import.Source.ValveMapFormat2006
 		}
 
 		/// <summary>
-		/// How far virtual offset searches, as a fraction of the brick size. Unity's 0.2 is too short to leave a wall.
-		/// 0.5 rather than 1.0: the smaller displacement is the less likely to push a probe THROUGH a thin wall into
-		/// the next room, which would leak light rather than fix it.
+		/// How far virtual offset searches, as a fraction of the brick size. Unity's default of 0.2 is too short to get
+		/// out of a wall; larger values risk pushing probes through thin walls into the next room.
 		/// </summary>
 		const float kSearchMultiplier = 0.5f;
 
